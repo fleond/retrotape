@@ -69,6 +69,10 @@ jobs:
           CLEAN_KEY_PW=$(printf '%s' "$ANDROID_KEY_PASSWORD" | tr -d '\r\n')
           CLEAN_ALIAS=$(printf '%s' "$ANDROID_KEY_ALIAS" | tr -d '\r\n')
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > android/app/retrotape-release.p12
+          DETECTED_ALIAS=$(keytool -list -keystore android/app/retrotape-release.p12 -storetype PKCS12 -storepass "$CLEAN_STORE_PW" | awk -F',' '/PrivateKeyEntry/ {print $1; exit}')
+          if [ -n "$DETECTED_ALIAS" ]; then
+            CLEAN_ALIAS="$DETECTED_ALIAS"
+          fi
           cat << EOF > android/key.properties
           storePassword=$CLEAN_STORE_PW
           keyPassword=$CLEAN_KEY_PW
