@@ -7,6 +7,17 @@ class PermissionService {
 
   bool get isAndroid => !kIsWeb && Platform.isAndroid;
 
+  Future<bool> requestNotificationPermission() async {
+    if (!isAndroid) return true;
+    try {
+      final granted =
+          await _channel.invokeMethod<bool>('requestNotificationPermission');
+      return granted ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
   Future<bool> requestAudioPermission() async {
     if (!isAndroid) return true;
     try {

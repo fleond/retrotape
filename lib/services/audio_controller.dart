@@ -33,6 +33,8 @@ class AudioController extends ChangeNotifier {
 
   final List<StreamSubscription<dynamic>> _subs = [];
   Timer? _burstTimer;
+  DateTime _lastMediaSync = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _requestedNotificationPerm = false;
 
   List<AudioItem> _localTracks = [];
   List<String> _libraryFolders = [];
@@ -202,6 +204,11 @@ class AudioController extends ChangeNotifier {
 
       _subs.add(player.stream.position.listen((pos) {
         _position = pos;
+        final now = DateTime.now();
+        if (_isPlaying && now.difference(_lastMediaSync).inSeconds >= 2) {
+          _lastMediaSync = now;
+          _syncAndroidAuto();
+        }
         notifyListeners();
       }));
 
@@ -586,7 +593,14 @@ class AudioController extends ChangeNotifier {
 
   // ---- Playback Transport ----
 
+  Future<void> _ensureNotificationPermission() async {
+    if (_requestedNotificationPerm || !_enableAudioEngine) return;
+    _requestedNotificationPerm = true;
+    await _permissions.requestNotificationPermission();
+  }
+
   Future<void> playItem(AudioItem item, {bool playSfx = true}) async {
+    await _ensureNotificationPermission();
     _currentItem = item;
     _isEjected = false;
     _statusMessage = null;
@@ -625,6 +639,7 @@ class AudioController extends ChangeNotifier {
   }
 
   Future<void> playOrResume() async {
+    await _ensureNotificationPermission();
     if (_currentItem == null) {
       if (_localTracks.isNotEmpty) {
         await playItem(_localTracks.first);

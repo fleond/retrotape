@@ -17,10 +17,15 @@ Future<void> main() async {
       audioHandler = await AudioService.init(
         builder: () => RetroTapeAudioHandler(),
         config: const AudioServiceConfig(
-          androidNotificationChannelId: 'com.fleond.retrotape.audio',
-          androidNotificationChannelName: 'RetroTape Reproducción',
-          androidNotificationOngoing: false,
+          androidNotificationChannelId: 'com.fleond.retrotape.media',
+          androidNotificationChannelName: 'RetroTape Reproductor',
+          androidNotificationChannelDescription:
+              'Controles de reproducción en notificaciones, isla y pantalla bloqueada',
+          androidNotificationIcon: 'drawable/ic_stat_cassette',
+          androidNotificationOngoing: true,
           androidStopForegroundOnPause: true,
+          androidNotificationClickOpensApp: true,
+          androidShowNotificationBadge: true,
         ),
       );
     } catch (_) {

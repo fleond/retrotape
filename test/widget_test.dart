@@ -1,9 +1,12 @@
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:retrotape/main.dart';
 import 'package:retrotape/models/audio_item.dart';
 import 'package:retrotape/models/cassette_skin.dart';
 import 'package:retrotape/models/lyrics_model.dart';
+import 'package:retrotape/screens/walkman_screen.dart';
+import 'package:retrotape/services/audio_controller.dart';
 import 'package:retrotape/services/library_scanner.dart';
 import 'package:retrotape/services/lyrics_service.dart';
 import 'package:retrotape/services/retro_audio_handler.dart';
@@ -28,6 +31,22 @@ void main() {
     expect(find.text('PLAY'), findsOneWidget);
     expect(find.text('STOP'), findsAtLeastNWidgets(1));
     expect(find.text('EJECT'), findsOneWidget);
+  });
+
+  testWidgets('WalkmanScreen renders WM-EX610 chassis and controls cleanly',
+      (WidgetTester tester) async {
+    final ctrl = AudioController(enableAudioEngine: false);
+    addTearDown(ctrl.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(home: WalkmanScreen(controller: ctrl)),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('WALKMAN'), findsOneWidget);
+    expect(find.text('WM-EX610'), findsOneWidget);
+    expect(find.text('REW'), findsOneWidget);
+    expect(find.text('FF'), findsOneWidget);
   });
 
   test('CassetteSkin includes full 1986 Maxell lineup plus classic eras', () {

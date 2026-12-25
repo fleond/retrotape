@@ -34,6 +34,7 @@ class RetroTapeAudioHandler extends BaseAudioHandler
           MediaAction.seek,
           MediaAction.play,
           MediaAction.pause,
+          MediaAction.playPause,
           MediaAction.stop,
           MediaAction.skipToNext,
           MediaAction.skipToPrevious,
@@ -53,18 +54,22 @@ class RetroTapeAudioHandler extends BaseAudioHandler
     required Duration duration,
   }) {
     if (item != null) {
-      mediaItem.add(
-        MediaItem(
-          id: item.id,
-          title: item.title,
-          artist: item.artist.isNotEmpty
-              ? item.artist
-              : (item.isStream ? 'Radio ${item.genre}' : item.folder),
-          album: item.isStream ? 'RetroTape Radio' : (item.folder.isEmpty ? 'RetroTape' : item.folder),
-          duration: item.isStream ? null : (duration > Duration.zero ? duration : null),
-          playable: true,
-        ),
+      final current = MediaItem(
+        id: item.id,
+        title: item.title,
+        artist: item.artist.isNotEmpty
+            ? item.artist
+            : (item.isStream ? 'Radio ${item.genre}' : item.folder),
+        album: item.isStream
+            ? 'RetroTape Radio'
+            : (item.folder.isEmpty ? 'RetroTape' : item.folder),
+        duration: item.isStream
+            ? null
+            : (duration > Duration.zero ? duration : null),
+        playable: true,
       );
+      mediaItem.add(current);
+      queue.add([current]);
     }
 
     final procState = isBuffering
@@ -85,6 +90,7 @@ class RetroTapeAudioHandler extends BaseAudioHandler
           MediaAction.seek,
           MediaAction.play,
           MediaAction.pause,
+          MediaAction.playPause,
           MediaAction.stop,
           MediaAction.skipToNext,
           MediaAction.skipToPrevious,
@@ -92,7 +98,9 @@ class RetroTapeAudioHandler extends BaseAudioHandler
         androidCompactActionIndices: const [0, 1, 3],
         processingState: procState,
         playing: isPlaying,
+        queueIndex: item != null ? 0 : null,
         updatePosition: position,
+        bufferedPosition: position,
         speed: isPlaying ? 1.0 : 0.0,
       ),
     );
@@ -137,7 +145,6 @@ class RetroTapeAudioHandler extends BaseAudioHandler
     await onPlayMediaIdRequested?.call(mediaId);
   }
 
-  /// Exposes RetroTape's local music library and Rock/Metal radios to Android Auto.
   @override
   Future<List<MediaItem>> getChildren(
     String parentMediaId, [

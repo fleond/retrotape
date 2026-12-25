@@ -218,11 +218,9 @@ jobs:
           - **Linux x64 (portátil):** `RetroTape-linux-x64.tar.gz` *(requiere `libmpv` instalado)*
 
           ### Novedades en esta versión
-          - **Compatibilidad con Android Auto + controles en pantalla de bloqueo y Bluetooth:** navega tu Biblioteca Local y tus Radios de Metal y Rock directamente desde el tablero del auto (`MediaBrowserService` + `automotive_app_desc.xml`). *(Para APKs fuera de Google Play, activa una vez "Fuentes desconocidas" en los ajustes de desarrollador de Android Auto).*
-          - **Modo Walkman a pantalla completa:** botón `WALKMAN` para ver el cassette gigante a pantalla completa dentro de una carcasa metálica estilo Walkman de los 80, con rotación horizontal en 1 toque, subtítulo de letra en vivo y cambio rápido de cassette.
-          - **Guardar letras encontradas + Editor manual:** guarda permanentemente cualquier letra encontrada en LRCLIB (en memoria y como archivo `.lrc`/`.txt` junto a la canción) o pega/escribe letras manualmente para canciones sin letra en línea.
-          - **11 diseños históricos de cassettes (homenaje a Maxell 1986):** Maxell XLII '86, XLII-S '86, UR '86, UDS-I '86, UDS-II '86, MX Metal '86, TDK D-90 '82, Sony HF-S '88, BASF Chrome '79, Clear Smoke '90s y Synthwave Neón '84.
-          - **Firma digital persistente:** actualiza directamente sobre `v1.1.1` sin desinstalar ni perder tu biblioteca, emisoras ni letras guardadas.
+          - **Controles en notificaciones, Isla Dinámica y pantalla bloqueada (Android 13–16):** solicitud automática del permiso `POST_NOTIFICATIONS`, ícono vectorial monocromático de cassette (`ic_stat_cassette`), servicio multimedia persistente (`MediaSession`) y sincronización en vivo de título, artista y progreso.
+          - **Nuevo Modo Walkman WM-EX610:** rediseño fiel en aluminio anodizado azul cobalto metálico con lateral derecho plateado cepillado, ventana rectangular ahumada con carretes cromados giratorios, LED `BATT` + indicador azul, emblema `WALKMAN WM-EX610` y botones físicos inferiores (`●`, `|<<`, `▶`, `>>|`, `■` y deslizador `REW / FF`).
+          - **Actualización directa sobre `v1.1.1` / `v1.2.0`:** firmado con el mismo certificado oficial `CN=RetroTape` sin perder tu biblioteca, emisoras ni letras guardadas.
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then

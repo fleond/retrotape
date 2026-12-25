@@ -60,9 +60,9 @@ def render_cassette_icon(size: int) -> bytes:
                 r, g, b = 34, 35, 42
                 if 0.17 <= nx <= 0.83 and 0.29 <= ny <= 0.62:
                     if ny <= 0.36:
-                        r, g, b = 212, 168, 72  # Maxell XLII gold header
+                        r, g, b = 212, 168, 72
                     else:
-                        r, g, b = 24, 24, 28  # Matte obsidian label
+                        r, g, b = 24, 24, 28
                 if 0.26 <= nx <= 0.74 and 0.42 <= ny <= 0.58:
                     r, g, b = 12, 13, 17
                 if 0.26 <= nx <= 0.74 and 0.65 <= ny <= 0.76:
@@ -80,6 +80,21 @@ def render_cassette_icon(size: int) -> bytes:
             set_px(x, y, r, g, b, 255)
 
     return make_png(size, size, bytes(pixels))
+
+
+# Monochrome white-on-transparent cassette icon required by Android 13-16
+# status bar, media notifications, Dynamic Island / Live Capsules, and Lock Screen.
+NOTIFICATION_ICON_XML = """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4,5C2.9,5 2,5.9 2,7v10c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V7c0,-1.1 -0.9,-2 -2,-2H4zM4,7h16v10h-2.2l-1.2,-2.4C16.3,14.2 15.8,14 15.3,14H8.7c-0.5,0 -1,0.2 -1.3,0.6L6.2,17H4V7zM7.5,9C6.1,9 5,10.1 5,11.5S6.1,14 7.5,14S10,12.9 10,11.5S8.9,9 7.5,9zM7.5,12.4c-0.5,0 -0.9,-0.4 -0.9,-0.9s0.4,-0.9 0.9,-0.9s0.9,0.4 0.9,0.9S8,12.4 7.5,12.4zM16.5,9c-1.4,0 -2.5,1.1 -2.5,2.5s1.1,2.5 2.5,2.5S19,12.9 19,11.5S17.9,9 16.5,9zM16.5,12.4c-0.5,0 -0.9,-0.4 -0.9,-0.9s0.4,-0.9 0.9,-0.9s0.9,0.4 0.9,0.9S17,12.4 16.5,12.4zM10.5,10.8h3v1.4h-3V10.8z" />
+</vector>
+"""
 
 
 MAIN_ACTIVITY_KT = """package com.fleond.retrotape
@@ -100,7 +115,9 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : AudioServiceActivity() {
     private val channelName = "com.fleond.retrotape/permissions"
     private val audioPermRequestCode = 4084
-    private var pendingPermResult: MethodChannel.Result? = null
+    private val notifPermRequestCode = 4085
+    private var pendingAudioResult: MethodChannel.Result? = null
+    private var pendingNotifResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -108,6 +125,7 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "requestAudioPermission" -> handleAudioPermission(result)
+                    "requestNotificationPermission" -> handleNotificationPermission(result)
                     "hasAllFilesAccess" -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                             result.success(Environment.isExternalStorageManager())
@@ -155,8 +173,22 @@ class MainActivity : AudioServiceActivity() {
             result.success(true)
             return
         }
-        pendingPermResult = result
+        pendingAudioResult = result
         ActivityCompat.requestPermissions(this, arrayOf(perm), audioPermRequestCode)
+    }
+
+    private fun handleNotificationPermission(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            result.success(true)
+            return
+        }
+        val perm = Manifest.permission.POST_NOTIFICATIONS
+        if (ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED) {
+            result.success(true)
+            return
+        }
+        pendingNotifResult = result
+        ActivityCompat.requestPermissions(this, arrayOf(perm), notifPermRequestCode)
     }
 
     override fun onRequestPermissionsResult(
@@ -165,10 +197,13 @@ class MainActivity : AudioServiceActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
         if (requestCode == audioPermRequestCode) {
-            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
-            pendingPermResult?.success(granted)
-            pendingPermResult = null
+            pendingAudioResult?.success(granted)
+            pendingAudioResult = null
+        } else if (requestCode == notifPermRequestCode) {
+            pendingNotifResult?.success(granted)
+            pendingNotifResult = null
         }
     }
 }
@@ -345,6 +380,15 @@ def configure_android() -> None:
         encoding="utf-8",
     )
     print("Created automotive_app_desc.xml for Android Auto")
+
+    # Create monochrome white cassette notification icon for Android 13-16
+    drawable_dir = Path("android/app/src/main/res/drawable")
+    drawable_dir.mkdir(parents=True, exist_ok=True)
+    (drawable_dir / "ic_stat_cassette.xml").write_text(
+        NOTIFICATION_ICON_XML,
+        encoding="utf-8",
+    )
+    print("Created monochrome drawable/ic_stat_cassette.xml notification icon")
 
     configure_android_gradle_signing()
 
