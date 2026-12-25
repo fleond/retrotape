@@ -4,7 +4,9 @@ import '../models/audio_item.dart';
 
 class StorageService {
   static const _kLocalTracks = 'retrotape_local_tracks_v1';
+  static const _kLibraryFolders = 'retrotape_library_folders_v1';
   static const _kRadioStations = 'retrotape_radio_stations_v1';
+  static const _kDeletedStationIds = 'retrotape_deleted_station_ids_v1';
   static const _kSkinId = 'retrotape_skin_id_v1';
   static const _kSfxEnabled = 'retrotape_sfx_enabled_v1';
   static const _kAnalogVu = 'retrotape_analog_vu_v1';
@@ -32,22 +34,54 @@ class StorageService {
     await prefs.setString(_kLocalTracks, encoded);
   }
 
+  Future<List<String>> loadLibraryFolders() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getStringList(_kLibraryFolders) ?? [];
+  }
+
+  Future<void> saveLibraryFolders(List<String> folders) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_kLibraryFolders, folders);
+  }
+
+  /// Loads saved radio stations and merges in newly added default Rock/Metal
+  /// stations (unless the user explicitly deleted them).
   Future<List<AudioItem>> loadRadioStations() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_kRadioStations);
+    final deletedIds = (prefs.getStringList(_kDeletedStationIds) ?? []).toSet();
+
     if (raw == null || raw.isEmpty) {
-      return List<AudioItem>.from(AudioItem.defaultStations);
+      return AudioItem.defaultStations
+          .where((s) => !deletedIds.contains(s.id))
+          .toList();
     }
     try {
       final list = jsonDecode(raw) as List<dynamic>;
-      final parsed = list
+      final saved = list
           .whereType<Map<String, dynamic>>()
           .map(AudioItem.fromJson)
           .where((item) => item.uri.isNotEmpty)
           .toList();
-      return parsed.isEmpty
-          ? List<AudioItem>.from(AudioItem.defaultStations)
-          : parsed;
+
+      final savedIds = saved.map((s) => s.id).toSet();
+      final merged = <AudioItem>[
+        ...saved,
+        for (final def in AudioItem.defaultStations)
+          if (!savedIds.contains(def.id) && !deletedIds.contains(def.id)) def,
+      ];
+
+      // Backfill genre for stations saved in v1.0.0 before genre existed
+      final defaultsById = {
+        for (final d in AudioItem.defaultStations) d.id: d,
+      };
+      return merged.map((s) {
+        final def = defaultsById[s.id];
+        if (def != null && (s.genre.isEmpty || s.genre == 'General')) {
+          return s.copyWith(genre: def.genre);
+        }
+        return s;
+      }).toList();
     } catch (_) {
       return List<AudioItem>.from(AudioItem.defaultStations);
     }
@@ -57,6 +91,13 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     final encoded = jsonEncode(stations.map((e) => e.toJson()).toList());
     await prefs.setString(_kRadioStations, encoded);
+  }
+
+  Future<void> markStationDeleted(String id) async {
+    final prefs = await SharedPreferences.getInstance();
+    final current = (prefs.getStringList(_kDeletedStationIds) ?? []).toSet();
+    current.add(id);
+    await prefs.setStringList(_kDeletedStationIds, current.toList());
   }
 
   Future<String> loadSkinId() async {

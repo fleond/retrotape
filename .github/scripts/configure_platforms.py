@@ -48,45 +48,131 @@ def render_cassette_icon(size: int) -> bytes:
         ny = y / size
         for x in range(size):
             nx = x / size
-            # Dark rounded square background
             dx = max(0.0, abs(nx - 0.5) - 0.36)
             dy = max(0.0, abs(ny - 0.5) - 0.36)
             if dx * dx + dy * dy > 0.14 * 0.14:
                 set_px(x, y, 0, 0, 0, 0)
                 continue
 
-            # Base charcoal background
             r, g, b = 18, 21, 28
 
-            # Cassette shell rectangle
             if 0.12 <= nx <= 0.88 and 0.24 <= ny <= 0.76:
                 r, g, b = 42, 44, 52
-                # Label area
                 if 0.17 <= nx <= 0.83 and 0.29 <= ny <= 0.62:
                     if ny <= 0.36:
-                        r, g, b = 200, 40, 41  # TDK crimson header
+                        r, g, b = 200, 40, 41
                     else:
-                        r, g, b = 243, 235, 216  # Cream paper label
-                # Center window cavity
+                        r, g, b = 243, 235, 216
                 if 0.26 <= nx <= 0.74 and 0.42 <= ny <= 0.58:
                     r, g, b = 16, 18, 22
-                # Bottom trapezoid bridge
                 if 0.26 <= nx <= 0.74 and 0.65 <= ny <= 0.76:
                     r, g, b = 28, 30, 36
 
-                # Left & right tape spools + hubs
                 for cx, tape_r in ((0.36, 0.095), (0.64, 0.075)):
                     dist = ((nx - cx) ** 2 + (ny - 0.50) ** 2) ** 0.5
                     if dist <= 0.032:
                         r, g, b = 24, 24, 28
                     elif dist <= 0.055:
-                        r, g, b = 245, 185, 66  # Warm amber hub
+                        r, g, b = 245, 185, 66
                     elif dist <= tape_r and 0.42 <= ny <= 0.58:
-                        r, g, b = 64, 38, 30  # Magnetic tape pack
+                        r, g, b = 64, 38, 30
 
             set_px(x, y, r, g, b, 255)
 
     return make_png(size, size, bytes(pixels))
+
+
+MAIN_ACTIVITY_KT = """package com.fleond.retrotape
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+class MainActivity : FlutterActivity() {
+    private val channelName = "com.fleond.retrotape/permissions"
+    private val audioPermRequestCode = 4084
+    private var pendingPermResult: MethodChannel.Result? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "requestAudioPermission" -> handleAudioPermission(result)
+                    "hasAllFilesAccess" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            result.success(Environment.isExternalStorageManager())
+                        } else {
+                            result.success(true)
+                        }
+                    }
+                    "requestAllFilesAccess" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            if (Environment.isExternalStorageManager()) {
+                                result.success(true)
+                            } else {
+                                try {
+                                    val intent = Intent(
+                                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                        Uri.parse("package:$packageName")
+                                    )
+                                    startActivity(intent)
+                                    result.success(true)
+                                } catch (_: Exception) {
+                                    try {
+                                        startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                                        result.success(true)
+                                    } catch (_: Exception) {
+                                        result.success(false)
+                                    }
+                                }
+                            }
+                        } else {
+                            result.success(true)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun handleAudioPermission(result: MethodChannel.Result) {
+        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        if (ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED) {
+            result.success(true)
+            return
+        }
+        pendingPermResult = result
+        ActivityCompat.requestPermissions(this, arrayOf(perm), audioPermRequestCode)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == audioPermRequestCode) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pendingPermResult?.success(granted)
+            pendingPermResult = null
+        }
+    }
+}
+"""
 
 
 def configure_android() -> None:
@@ -98,6 +184,7 @@ def configure_android() -> None:
             '    <uses-permission android:name="android.permission.WAKE_LOCK" />',
             '    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />',
             '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
+            '    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />',
         ]
         missing = [p for p in permissions if p.strip() not in text]
         if missing:
@@ -117,12 +204,18 @@ def configure_android() -> None:
         if "android:usesCleartextTraffic" not in text:
             text = text.replace(
                 "<application",
-                '<application\n        android:usesCleartextTraffic="true"',
+                '<application\n        android:usesCleartextTraffic="true"\n        android:requestLegacyExternalStorage="true"',
                 1,
             )
 
         manifest_path.write_text(text, encoding="utf-8")
         print("Configured AndroidManifest.xml")
+
+    # Configure MainActivity.kt with native storage/audio permission channel
+    kt_candidates = list(Path("android/app/src/main/kotlin").rglob("MainActivity.kt"))
+    if kt_candidates:
+        kt_candidates[0].write_text(MAIN_ACTIVITY_KT, encoding="utf-8")
+        print(f"Configured {kt_candidates[0]} with native permission channel")
 
     # Generate crisp launcher icons for all densities
     densities = {

@@ -5,6 +5,10 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import '../models/audio_item.dart';
 import '../models/cassette_skin.dart';
+import '../models/lyrics_model.dart';
+import 'library_scanner.dart';
+import 'lyrics_service.dart';
+import 'permission_service.dart';
 import 'sfx_service.dart';
 import 'storage_service.dart';
 
@@ -19,6 +23,9 @@ enum TapeTransportMode {
 class AudioController extends ChangeNotifier {
   final StorageService _storage;
   final SfxService _sfx;
+  final LibraryScanner _scanner;
+  final PermissionService _permissions;
+  final LyricsService _lyricsService;
   final bool _enableAudioEngine;
   Player? _player;
 
@@ -26,8 +33,21 @@ class AudioController extends ChangeNotifier {
   Timer? _burstTimer;
 
   List<AudioItem> _localTracks = [];
+  List<String> _libraryFolders = [];
   List<AudioItem> _radioStations = List<AudioItem>.from(AudioItem.defaultStations);
   AudioItem? _currentItem;
+
+  // Library scanning state
+  bool _isScanningLibrary = false;
+  int _scanFoundCount = 0;
+  bool _needsAndroidFolderPermission = false;
+
+  // Lyrics state
+  LyricsData? _currentLyrics;
+  List<LyricsData> _lyricsSearchResults = [];
+  bool _isLoadingLyrics = false;
+  String? _lyricsError;
+  int _lyricsOffsetMs = 0;
 
   CassetteSkin _currentSkin = CassetteSkin.presets.first;
   bool _isSideB = false;
@@ -48,8 +68,14 @@ class AudioController extends ChangeNotifier {
   AudioController({
     StorageService? storage,
     SfxService? sfx,
+    LibraryScanner? scanner,
+    PermissionService? permissions,
+    LyricsService? lyricsService,
     bool enableAudioEngine = true,
   })  : _storage = storage ?? StorageService(),
+        _scanner = scanner ?? LibraryScanner(),
+        _permissions = permissions ?? PermissionService(),
+        _lyricsService = lyricsService ?? LyricsService(),
         _enableAudioEngine = enableAudioEngine,
         _sfx = sfx ?? SfxService(enableAudioEngine: enableAudioEngine) {
     if (_enableAudioEngine) {
@@ -60,8 +86,20 @@ class AudioController extends ChangeNotifier {
 
   // Getters
   List<AudioItem> get localTracks => List.unmodifiable(_localTracks);
+  List<String> get libraryFolders => List.unmodifiable(_libraryFolders);
   List<AudioItem> get radioStations => List.unmodifiable(_radioStations);
   AudioItem? get currentItem => _currentItem;
+  bool get isScanningLibrary => _isScanningLibrary;
+  int get scanFoundCount => _scanFoundCount;
+  bool get needsAndroidFolderPermission => _needsAndroidFolderPermission;
+
+  LyricsData? get currentLyrics => _currentLyrics;
+  List<LyricsData> get lyricsSearchResults =>
+      List.unmodifiable(_lyricsSearchResults);
+  bool get isLoadingLyrics => _isLoadingLyrics;
+  String? get lyricsError => _lyricsError;
+  int get lyricsOffsetMs => _lyricsOffsetMs;
+
   CassetteSkin get currentSkin => _currentSkin;
   bool get isSideB => _isSideB;
   bool get sfxEnabled => _sfxEnabled;
@@ -76,6 +114,16 @@ class AudioController extends ChangeNotifier {
   Duration get duration => _duration;
   double get volume => _volume;
   String? get statusMessage => _statusMessage;
+
+  List<String> get discoveredAlbums {
+    final folders = _localTracks
+        .map((t) => t.folder)
+        .where((f) => f.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return folders;
+  }
 
   double get progress {
     if (_currentItem == null) return 0.15;
@@ -143,6 +191,7 @@ class AudioController extends ChangeNotifier {
   Future<void> _hydrate() async {
     try {
       _localTracks = await _storage.loadLocalTracks();
+      _libraryFolders = await _storage.loadLibraryFolders();
       _radioStations = await _storage.loadRadioStations();
       final skinId = await _storage.loadSkinId();
       _currentSkin = CassetteSkin.byId(skinId);
@@ -156,13 +205,113 @@ class AudioController extends ChangeNotifier {
       } else if (_currentItem == null && _radioStations.isNotEmpty) {
         _currentItem = _radioStations.first;
       }
+      if (_currentItem != null) {
+        _loadOfflineLyricsFor(_currentItem!);
+      }
       notifyListeners();
     } catch (_) {}
+  }
+
+  /// Lets the user choose a folder and scans it recursively for audio files.
+  Future<void> addLibraryFolder() async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    try {
+      await _permissions.requestAudioPermission();
+      final selectedDir = await FilePicker.platform.getDirectoryPath(
+        dialogTitle: 'Elige la carpeta de tu biblioteca musical',
+      );
+      if (selectedDir == null || selectedDir.trim().isEmpty) return;
+
+      final normalized = selectedDir.trim();
+      if (!_libraryFolders.contains(normalized)) {
+        _libraryFolders = [..._libraryFolders, normalized];
+        await _storage.saveLibraryFolders(_libraryFolders);
+      }
+      await rescanLibrary();
+    } catch (e) {
+      _statusMessage = 'No se pudo seleccionar la carpeta: $e';
+      notifyListeners();
+    }
+  }
+
+  Future<void> removeLibraryFolder(String folderPath) async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    _libraryFolders = _libraryFolders.where((f) => f != folderPath).toList();
+    await _storage.saveLibraryFolders(_libraryFolders);
+    await rescanLibrary();
+  }
+
+  Future<void> requestAndroidAllFilesAccess() async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    await _permissions.requestAllFilesAccess();
+    _statusMessage =
+        'Cuando actives el permiso en Ajustes, regresa y toca "Re-escanear".';
+    notifyListeners();
+  }
+
+  /// Recursively scans all saved library folders and merges with manually picked files.
+  Future<void> rescanLibrary() async {
+    if (_libraryFolders.isEmpty) {
+      _statusMessage = 'Primero elige al menos una carpeta de música.';
+      notifyListeners();
+      return;
+    }
+
+    _isScanningLibrary = true;
+    _scanFoundCount = 0;
+    _needsAndroidFolderPermission = false;
+    notifyListeners();
+
+    try {
+      await _permissions.requestAudioPermission();
+      final result = await _scanner.scanFoldersRecursively(
+        _libraryFolders,
+        defaultSkinId: _currentSkin.id,
+        onProgress: (count) {
+          _scanFoundCount = count;
+          notifyListeners();
+        },
+      );
+
+      final scannedUris = result.tracks.map((t) => t.uri).toSet();
+      // Keep manually picked tracks that live outside scanned folders.
+      final manualExtras = _localTracks.where((existing) {
+        if (scannedUris.contains(existing.uri)) return false;
+        return !_libraryFolders.any((folder) => existing.uri.startsWith(folder));
+      }).toList();
+
+      _localTracks = [...result.tracks, ...manualExtras];
+      await _storage.saveLocalTracks(_localTracks);
+
+      final hasAllFiles = await _permissions.hasAllFilesAccess();
+      _needsAndroidFolderPermission = _permissions.isAndroid &&
+          !hasAllFiles &&
+          (result.hadPermissionError || result.tracks.isEmpty);
+
+      if (result.tracks.isEmpty && _needsAndroidFolderPermission) {
+        _statusMessage =
+            'Android bloqueó la lectura recursiva. Toca "Permitir acceso a carpetas" para escanear subcarpetas.';
+      } else {
+        _statusMessage =
+            'Biblioteca actualizada: ${result.tracks.length} pista(s) encontradas en ${_libraryFolders.length} carpeta(s).';
+      }
+
+      if (_currentItem == null && _localTracks.isNotEmpty) {
+        _currentItem = _localTracks.first;
+        _loadOfflineLyricsFor(_currentItem!);
+      }
+    } catch (e) {
+      _statusMessage = 'Error al escanear la biblioteca: $e';
+    } finally {
+      _isScanningLibrary = false;
+      notifyListeners();
+    }
   }
 
   Future<void> pickLocalAudioFiles() async {
     await _sfx.play(MechanicalSound.buttonClick);
     try {
+      await _permissions.requestAudioPermission();
       final result = await FilePicker.platform.pickFiles(
         type: FileType.audio,
         allowMultiple: true,
@@ -176,15 +325,9 @@ class AudioController extends ChangeNotifier {
         if (path == null || path.isEmpty || existingUris.contains(path)) {
           continue;
         }
-        final cleanTitle = _prettyFileName(file.name);
-        final ext = (file.extension ?? 'AUDIO').toUpperCase();
         added.add(
-          AudioItem(
-            id: '${DateTime.now().microsecondsSinceEpoch}_${added.length}',
-            title: cleanTitle,
-            subtitle: 'Archivo local · $ext',
-            uri: path,
-            isStream: false,
+          LibraryScanner.parseAudioFilePath(
+            path,
             preferredSkinId: _currentSkin.id,
           ),
         );
@@ -193,7 +336,7 @@ class AudioController extends ChangeNotifier {
       if (added.isNotEmpty) {
         _localTracks = [..._localTracks, ...added];
         await _storage.saveLocalTracks(_localTracks);
-        _statusMessage = '${added.length} pista(s) añadidas al mixtape';
+        _statusMessage = '${added.length} pista(s) añadidas a la biblioteca';
         if (_currentItem == null || _currentItem!.isStream) {
           await playItem(added.first, playSfx: true);
         } else {
@@ -204,12 +347,6 @@ class AudioController extends ChangeNotifier {
       _statusMessage = 'No se pudieron abrir los archivos: $e';
       notifyListeners();
     }
-  }
-
-  String _prettyFileName(String rawName) {
-    final dot = rawName.lastIndexOf('.');
-    final base = dot > 0 ? rawName.substring(0, dot) : rawName;
-    return base.replaceAll('_', ' ').trim();
   }
 
   Future<void> removeLocalTrack(String id) async {
@@ -234,6 +371,8 @@ class AudioController extends ChangeNotifier {
   }) async {
     await _sfx.play(MechanicalSound.buttonClick);
     final trimmedUrl = url.trim();
+    final normalizedGenre =
+        AudioItem.radioGenres.contains(genre) ? genre : 'Rock';
     final station = AudioItem(
       id: 'radio_${DateTime.now().microsecondsSinceEpoch}',
       title: name.trim(),
@@ -241,6 +380,7 @@ class AudioController extends ChangeNotifier {
       uri: trimmedUrl,
       isStream: true,
       preferredSkinId: skinId,
+      genre: normalizedGenre,
     );
     _radioStations = [station, ..._radioStations];
     await _storage.saveRadioStations(_radioStations);
@@ -252,6 +392,7 @@ class AudioController extends ChangeNotifier {
     await _sfx.play(MechanicalSound.buttonClick);
     final wasCurrent = _currentItem?.id == id;
     _radioStations = _radioStations.where((s) => s.id != id).toList();
+    await _storage.markStationDeleted(id);
     await _storage.saveRadioStations(_radioStations);
     if (wasCurrent) {
       await stop(playSfx: false);
@@ -259,6 +400,93 @@ class AudioController extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  // ---- Lyrics Engine ----
+
+  Future<void> _loadOfflineLyricsFor(AudioItem item) async {
+    _currentLyrics = null;
+    _lyricsSearchResults = [];
+    _lyricsError = null;
+    _lyricsOffsetMs = 0;
+    notifyListeners();
+
+    final sidecar = await _lyricsService.loadLocalSidecarLrc(item);
+    if (_currentItem?.id != item.id) return;
+    if (sidecar != null) {
+      _currentLyrics = sidecar;
+      notifyListeners();
+      return;
+    }
+
+    final cached = await _lyricsService.loadCachedLyrics(item.id);
+    if (_currentItem?.id != item.id) return;
+    if (cached != null) {
+      _currentLyrics = cached;
+      notifyListeners();
+    }
+  }
+
+  Future<void> searchSyncedLyrics(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) {
+      _lyricsError = 'Escribe el nombre de una canción o artista.';
+      notifyListeners();
+      return;
+    }
+
+    _isLoadingLyrics = true;
+    _lyricsError = null;
+    _lyricsSearchResults = [];
+    notifyListeners();
+
+    try {
+      final results = await _lyricsService.searchOnline(trimmed);
+      _lyricsSearchResults = results;
+      if (results.isEmpty) {
+        _lyricsError = 'No se encontraron letras para "$trimmed". Prueba simplificando el título.';
+      }
+    } catch (e) {
+      _lyricsError = 'No se pudo conectar a LRCLIB: $e';
+    } finally {
+      _isLoadingLyrics = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> selectLyricsResult(LyricsData lyrics) async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    _currentLyrics = lyrics;
+    _lyricsSearchResults = [];
+    _lyricsError = null;
+    _lyricsOffsetMs = 0;
+    notifyListeners();
+
+    if (_currentItem != null) {
+      await _lyricsService.saveLyricsForItem(_currentItem!, lyrics);
+    }
+  }
+
+  void adjustLyricsOffset(int deltaMs) {
+    _lyricsOffsetMs = (_lyricsOffsetMs + deltaMs).clamp(-15000, 15000);
+    notifyListeners();
+  }
+
+  void resetLyricsOffset() {
+    _lyricsOffsetMs = 0;
+    notifyListeners();
+  }
+
+  Future<void> clearCurrentLyrics() async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    if (_currentItem != null) {
+      await _lyricsService.clearCachedLyrics(_currentItem!.id);
+    }
+    _currentLyrics = null;
+    _lyricsError = null;
+    notifyListeners();
+  }
+
+  // ---- Playback Transport ----
 
   Future<void> playItem(AudioItem item, {bool playSfx = true}) async {
     _currentItem = item;
@@ -272,6 +500,8 @@ class AudioController extends ChangeNotifier {
     _duration = Duration.zero;
     _transportMode = TapeTransportMode.playing;
     notifyListeners();
+
+    _loadOfflineLyricsFor(item);
 
     if (playSfx) {
       await _sfx.play(MechanicalSound.playClunk);
@@ -301,7 +531,7 @@ class AudioController extends ChangeNotifier {
         await playItem(_radioStations.first);
       } else {
         await _sfx.play(MechanicalSound.buttonClick);
-        _statusMessage = 'Añade música local o elige una emisora online';
+        _statusMessage = 'Añade una carpeta de música o elige una emisora online';
         notifyListeners();
       }
       return;

@@ -4,15 +4,18 @@ import '../models/cassette_skin.dart';
 import '../services/audio_controller.dart';
 import 'add_radio_dialog.dart';
 import 'cassette_painter.dart';
+import 'lyrics_panel.dart';
 
 class LibraryPanel extends StatefulWidget {
   final AudioController controller;
   final VoidCallback? onItemSelected;
+  final int initialTabIndex;
 
   const LibraryPanel({
     super.key,
     required this.controller,
     this.onItemSelected,
+    this.initialTabIndex = 0,
   });
 
   @override
@@ -22,16 +25,33 @@ class LibraryPanel extends StatefulWidget {
 class _LibraryPanelState extends State<LibraryPanel>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  final TextEditingController _librarySearchCtrl = TextEditingController();
+  String _libraryQuery = '';
+  String _selectedAlbumFilter = 'Todas';
+  String _selectedRadioGenre = 'Todas';
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(
+      length: 4,
+      vsync: this,
+      initialIndex: widget.initialTabIndex.clamp(0, 3),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant LibraryPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialTabIndex != oldWidget.initialTabIndex) {
+      _tabController.animateTo(widget.initialTabIndex.clamp(0, 3));
+    }
   }
 
   @override
   void dispose() {
     _tabController.dispose();
+    _librarySearchCtrl.dispose();
     super.dispose();
   }
 
@@ -51,6 +71,17 @@ class _LibraryPanelState extends State<LibraryPanel>
       );
       widget.onItemSelected?.call();
     }
+  }
+
+  String _shortFolderName(String fullPath) {
+    final parts = fullPath
+        .replaceAll('\\', '/')
+        .split('/')
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return fullPath;
+    if (parts.length == 1) return parts.first;
+    return '${parts[parts.length - 2]}/${parts.last}';
   }
 
   @override
@@ -78,23 +109,28 @@ class _LibraryPanelState extends State<LibraryPanel>
                   indicatorWeight: 2.5,
                   labelColor: const Color(0xFFF5B942),
                   unselectedLabelColor: const Color(0xFF8C94A6),
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 4),
                   labelStyle: const TextStyle(
-                    fontSize: 12,
+                    fontSize: 10.5,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: 0.6,
+                    letterSpacing: 0.4,
                   ),
                   tabs: const [
                     Tab(
-                      icon: Icon(Icons.library_music_rounded, size: 18),
-                      text: 'LOCAL',
+                      icon: Icon(Icons.folder_copy_rounded, size: 17),
+                      text: 'BIBLIOTECA',
                     ),
                     Tab(
-                      icon: Icon(Icons.radio_rounded, size: 18),
+                      icon: Icon(Icons.radio_rounded, size: 17),
                       text: 'RADIOS',
                     ),
                     Tab(
-                      icon: Icon(Icons.album_rounded, size: 18),
-                      text: 'CASSETTES',
+                      icon: Icon(Icons.lyrics_rounded, size: 17),
+                      text: 'LETRAS',
+                    ),
+                    Tab(
+                      icon: Icon(Icons.album_rounded, size: 17),
+                      text: 'SKINS',
                     ),
                   ],
                 ),
@@ -103,8 +139,9 @@ class _LibraryPanelState extends State<LibraryPanel>
                 child: TabBarView(
                   controller: _tabController,
                   children: [
-                    _buildLocalTab(ctrl),
+                    _buildLibraryTab(ctrl),
                     _buildRadioTab(ctrl),
+                    LyricsPanel(controller: ctrl),
                     _buildSkinsTab(ctrl),
                   ],
                 ),
@@ -116,56 +153,341 @@ class _LibraryPanelState extends State<LibraryPanel>
     );
   }
 
-  Widget _buildLocalTab(AudioController ctrl) {
+  Widget _buildLibraryTab(AudioController ctrl) {
+    final albums = ctrl.discoveredAlbums;
+    if (_selectedAlbumFilter != 'Todas' &&
+        !albums.contains(_selectedAlbumFilter)) {
+      _selectedAlbumFilter = 'Todas';
+    }
+
+    final query = _libraryQuery.trim().toLowerCase();
+    final filtered = ctrl.localTracks.where((t) {
+      if (_selectedAlbumFilter != 'Todas' && t.folder != _selectedAlbumFilter) {
+        return false;
+      }
+      if (query.isEmpty) return true;
+      return t.title.toLowerCase().contains(query) ||
+          t.artist.toLowerCase().contains(query) ||
+          t.folder.toLowerCase().contains(query);
+    }).toList();
+
     return Column(
       children: [
+        // Folder + Files + Rescan toolbar
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFF5B942),
-                foregroundColor: const Color(0xFF141519),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFF5B942),
+                    foregroundColor: const Color(0xFF141519),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: ctrl.isScanningLibrary
+                      ? null
+                      : ctrl.addLibraryFolder,
+                  icon: const Icon(Icons.create_new_folder_rounded, size: 18),
+                  label: const Text(
+                    'Carpeta (recursivo)',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                  ),
                 ),
               ),
-              onPressed: ctrl.pickLocalAudioFiles,
-              icon: const Icon(Icons.folder_open_rounded, size: 19),
-              label: const Text(
-                'Añadir archivos de audio (MP3, FLAC, WAV, OGG)',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+              const SizedBox(width: 6),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFDCE2EE),
+                  side: const BorderSide(color: Color(0xFF343B4C)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 10,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: ctrl.pickLocalAudioFiles,
+                icon: const Icon(Icons.audio_file_rounded, size: 17),
+                label: const Text(
+                  'Archivos',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                ),
+              ),
+              if (ctrl.libraryFolders.isNotEmpty) ...[
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Re-escanear carpetas recursivamente',
+                  onPressed:
+                      ctrl.isScanningLibrary ? null : ctrl.rescanLibrary,
+                  icon: const Icon(
+                    Icons.refresh_rounded,
+                    color: Color(0xFF28D17C),
+                    size: 21,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+
+        // Configured root library folders
+        if (ctrl.libraryFolders.isNotEmpty)
+          SizedBox(
+            height: 34,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              itemCount: ctrl.libraryFolders.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 6),
+              itemBuilder: (context, idx) {
+                final folder = ctrl.libraryFolders[idx];
+                return InputChip(
+                  avatar: const Icon(
+                    Icons.folder_rounded,
+                    size: 14,
+                    color: Color(0xFFF5B942),
+                  ),
+                  label: Text(
+                    _shortFolderName(folder),
+                    style: const TextStyle(
+                      color: Color(0xFFE2E7F0),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  backgroundColor: const Color(0xFF1D222D),
+                  deleteIcon: const Icon(
+                    Icons.close_rounded,
+                    size: 14,
+                    color: Color(0xFF8C94A6),
+                  ),
+                  onDeleted: () => ctrl.removeLibraryFolder(folder),
+                  visualDensity: VisualDensity.compact,
+                );
+              },
+            ),
+          ),
+
+        // Live scanning progress bar
+        if (ctrl.isScanningLibrary)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF101815),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: const Color(0xFF28D17C).withValues(alpha: 0.45),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Color(0xFF28D17C),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Escaneando subcarpetas... ${ctrl.scanFoundCount} pista(s)',
+                      style: const TextStyle(
+                        color: Color(0xFF8CFFBE),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
-        ),
+
+        // Android 11+ folder permission helper banner
+        if (ctrl.needsAndroidFolderPermission)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF271F11),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: const Color(0xFFF5B942).withValues(alpha: 0.6),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Permiso necesario para escanear subcarpetas en Android',
+                    style: TextStyle(
+                      color: Color(0xFFF5B942),
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Activa el acceso a archivos para que RetroTape lea tu carpeta de música de forma recursiva.',
+                    style: TextStyle(color: Color(0xFFDCE2EE), fontSize: 11.5),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFF5B942),
+                          foregroundColor: const Color(0xFF141519),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: ctrl.requestAndroidAllFilesAccess,
+                        child: const Text(
+                          'Permitir acceso',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF8CFFBE),
+                          side: const BorderSide(color: Color(0xFF28D17C)),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: ctrl.rescanLibrary,
+                        child: const Text(
+                          'Re-escanear',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+        // Search input + Album/Subfolder chips when library has tracks
+        if (ctrl.localTracks.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+            child: TextField(
+              controller: _librarySearchCtrl,
+              style: const TextStyle(color: Colors.white, fontSize: 12.5),
+              onChanged: (v) => setState(() => _libraryQuery = v),
+              decoration: InputDecoration(
+                hintText:
+                    'Filtrar ${ctrl.localTracks.length} pistas (título, artista, carpeta)...',
+                hintStyle: const TextStyle(
+                  color: Color(0xFF6B7385),
+                  fontSize: 12,
+                ),
+                prefixIcon: const Icon(
+                  Icons.search_rounded,
+                  size: 18,
+                  color: Color(0xFF8C94A6),
+                ),
+                suffixIcon: _libraryQuery.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear_rounded, size: 16),
+                        onPressed: () {
+                          _librarySearchCtrl.clear();
+                          setState(() => _libraryQuery = '');
+                        },
+                      )
+                    : null,
+                isDense: true,
+                filled: true,
+                fillColor: const Color(0xFF101318),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: const BorderSide(color: Color(0xFF282D38)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: const BorderSide(color: Color(0xFF282D38)),
+                ),
+              ),
+            ),
+          ),
+          if (albums.length > 1)
+            SizedBox(
+              height: 34,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                children: [
+                  _FilterChipPill(
+                    label: 'Todas (${ctrl.localTracks.length})',
+                    selected: _selectedAlbumFilter == 'Todas',
+                    onTap: () =>
+                        setState(() => _selectedAlbumFilter = 'Todas'),
+                  ),
+                  for (final album in albums) ...[
+                    const SizedBox(width: 6),
+                    _FilterChipPill(
+                      label: album,
+                      selected: _selectedAlbumFilter == album,
+                      onTap: () =>
+                          setState(() => _selectedAlbumFilter = album),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+
+        // Track List
         Expanded(
-          child: ctrl.localTracks.isEmpty
+          child: filtered.isEmpty
               ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
-                      children: const [
-                        Icon(
-                          Icons.music_note_rounded,
+                      children: [
+                        const Icon(
+                          Icons.library_music_rounded,
                           size: 42,
                           color: Color(0xFF434A59),
                         ),
-                        SizedBox(height: 10),
+                        const SizedBox(height: 10),
                         Text(
-                          'Tu mixtape local está vacío',
-                          style: TextStyle(
+                          ctrl.localTracks.isEmpty
+                              ? 'Tu biblioteca musical está vacía'
+                              : 'Sin coincidencias para tu filtro',
+                          style: const TextStyle(
                             color: Color(0xFFD0D6E2),
                             fontWeight: FontWeight.w700,
                             fontSize: 14,
                           ),
                         ),
-                        SizedBox(height: 6),
-                        Text(
-                          'Toca el botón de arriba para cargar tus canciones o cambia a la pestaña RADIOS para escuchar música ahora mismo.',
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Toca "Carpeta (recursivo)" para elegir la carpeta donde guardas tu música y escanear automáticamente todas sus subcarpetas.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: Color(0xFF7D8596),
@@ -177,11 +499,11 @@ class _LibraryPanelState extends State<LibraryPanel>
                   ),
                 )
               : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(10, 4, 10, 12),
-                  itemCount: ctrl.localTracks.length,
+                  padding: const EdgeInsets.fromLTRB(10, 6, 10, 12),
+                  itemCount: filtered.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 6),
                   itemBuilder: (context, idx) {
-                    final item = ctrl.localTracks[idx];
+                    final item = filtered[idx];
                     return _AudioTile(
                       item: item,
                       isActive: ctrl.currentItem?.id == item.id,
@@ -201,42 +523,80 @@ class _LibraryPanelState extends State<LibraryPanel>
   }
 
   Widget _buildRadioTab(AudioController ctrl) {
+    final filteredStations = ctrl.radioStations.where((s) {
+      if (_selectedRadioGenre == 'Todas') return true;
+      return s.genre.toLowerCase() == _selectedRadioGenre.toLowerCase();
+    }).toList();
+
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
           child: SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
                 foregroundColor: const Color(0xFF00E5FF),
                 side: const BorderSide(color: Color(0xFF00E5FF), width: 1.2),
-                padding: const EdgeInsets.symmetric(vertical: 11),
+                padding: const EdgeInsets.symmetric(vertical: 10),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(11),
                 ),
               ),
               onPressed: _openAddRadioDialog,
-              icon: const Icon(Icons.add_link_rounded, size: 19),
+              icon: const Icon(Icons.add_link_rounded, size: 18),
               label: const Text(
                 'Agregar emisora o stream por URL',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
               ),
             ),
           ),
         ),
+
+        // Genre filter bar (Todas / Metal / Rock / Synth / Chill)
+        SizedBox(
+          height: 34,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            itemCount: AudioItem.radioGenres.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 6),
+            itemBuilder: (context, idx) {
+              final g = AudioItem.radioGenres[idx];
+              final count = g == 'Todas'
+                  ? ctrl.radioStations.length
+                  : ctrl.radioStations
+                      .where((s) => s.genre.toLowerCase() == g.toLowerCase())
+                      .length;
+              return _FilterChipPill(
+                label: '$g ($count)',
+                selected: _selectedRadioGenre == g,
+                accentColor: g == 'Metal'
+                    ? const Color(0xFFE94B3C)
+                    : (g == 'Rock'
+                        ? const Color(0xFFF5B942)
+                        : const Color(0xFF00E5FF)),
+                onTap: () => setState(() => _selectedRadioGenre = g),
+              );
+            },
+          ),
+        ),
+
+        const SizedBox(height: 6),
+
         Expanded(
           child: ListView.separated(
-            padding: const EdgeInsets.fromLTRB(10, 4, 10, 12),
-            itemCount: ctrl.radioStations.length,
+            padding: const EdgeInsets.fromLTRB(10, 2, 10, 12),
+            itemCount: filteredStations.length,
             separatorBuilder: (_, __) => const SizedBox(height: 6),
             itemBuilder: (context, idx) {
-              final station = ctrl.radioStations[idx];
+              final station = filteredStations[idx];
               return _AudioTile(
                 item: station,
                 isActive: ctrl.currentItem?.id == station.id,
                 isPlaying:
                     ctrl.currentItem?.id == station.id && ctrl.isPlaying,
+                badgeText: station.genre.toUpperCase(),
                 onTap: () async {
                   await ctrl.playItem(station);
                   widget.onItemSelected?.call();
@@ -335,10 +695,52 @@ class _LibraryPanelState extends State<LibraryPanel>
   }
 }
 
+class _FilterChipPill extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  const _FilterChipPill({
+    required this.label,
+    required this.selected,
+    this.accentColor = const Color(0xFFF5B942),
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected
+              ? accentColor.withValues(alpha: 0.2)
+              : const Color(0xFF101318),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: selected ? accentColor : const Color(0xFF2C313E),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected ? accentColor : const Color(0xFF9EA6B8),
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _AudioTile extends StatelessWidget {
   final AudioItem item;
   final bool isActive;
   final bool isPlaying;
+  final String? badgeText;
   final VoidCallback onTap;
   final VoidCallback onDelete;
 
@@ -346,6 +748,7 @@ class _AudioTile extends StatelessWidget {
     required this.item,
     required this.isActive,
     required this.isPlaying,
+    this.badgeText,
     required this.onTap,
     required this.onDelete,
   });
@@ -363,7 +766,7 @@ class _AudioTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
@@ -375,8 +778,8 @@ class _AudioTile extends StatelessWidget {
           child: Row(
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: 34,
+                height: 34,
                 decoration: BoxDecoration(
                   color: skin.labelAccent.withValues(alpha: 0.18),
                   borderRadius: BorderRadius.circular(9),
@@ -391,25 +794,56 @@ class _AudioTile extends StatelessWidget {
                           ? Icons.radio_rounded
                           : Icons.audiotrack_rounded),
                   color: isActive ? const Color(0xFFF5B942) : skin.labelAccent,
-                  size: 19,
+                  size: 18,
                 ),
               ),
-              const SizedBox(width: 11),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      item.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: isActive
-                            ? const Color(0xFFF5B942)
-                            : const Color(0xFFEDF1F7),
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13.5,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: isActive
+                                  ? const Color(0xFFF5B942)
+                                  : const Color(0xFFEDF1F7),
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                        if (badgeText != null && badgeText!.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: badgeText == 'METAL'
+                                  ? const Color(0xFF331619)
+                                  : const Color(0xFF1D222D),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              badgeText!,
+                              style: TextStyle(
+                                color: badgeText == 'METAL'
+                                    ? const Color(0xFFFF6B6B)
+                                    : const Color(0xFFF5B942),
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -418,7 +852,7 @@ class _AudioTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: Color(0xFF8C94A6),
-                        fontSize: 11.5,
+                        fontSize: 11,
                       ),
                     ),
                   ],
@@ -426,10 +860,11 @@ class _AudioTile extends StatelessWidget {
               ),
               IconButton(
                 tooltip: 'Eliminar',
+                visualDensity: VisualDensity.compact,
                 icon: const Icon(
                   Icons.delete_outline_rounded,
                   color: Color(0xFF697285),
-                  size: 19,
+                  size: 18,
                 ),
                 onPressed: onDelete,
               ),

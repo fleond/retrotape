@@ -20,6 +20,7 @@ class DeckScreen extends StatefulWidget {
 
 class _DeckScreenState extends State<DeckScreen> {
   final FocusNode _focusNode = FocusNode();
+  int _desktopPanelTab = 0;
 
   @override
   void dispose() {
@@ -27,22 +28,23 @@ class _DeckScreenState extends State<DeckScreen> {
     super.dispose();
   }
 
-  void _openMobileDrawer() {
+  void _openMobileDrawer({int initialTab = 0}) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         return DraggableScrollableSheet(
-          initialChildSize: 0.72,
+          initialChildSize: 0.78,
           minChildSize: 0.45,
-          maxChildSize: 0.92,
+          maxChildSize: 0.94,
           expand: false,
           builder: (_, __) {
             return Padding(
               padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
               child: LibraryPanel(
                 controller: widget.controller,
+                initialTabIndex: initialTab,
                 onItemSelected: () {
                   widget.controller.closeTray();
                   if (Navigator.of(ctx).canPop()) {
@@ -55,6 +57,14 @@ class _DeckScreenState extends State<DeckScreen> {
         );
       },
     ).whenComplete(() => widget.controller.closeTray());
+  }
+
+  void _openLyrics({required bool isWide}) {
+    if (isWide) {
+      setState(() => _desktopPanelTab = 2);
+    } else {
+      _openMobileDrawer(initialTab: 2);
+    }
   }
 
   String _formatDuration(Duration d) {
@@ -121,7 +131,10 @@ class _DeckScreenState extends State<DeckScreen> {
                           const SizedBox(width: 18),
                           Expanded(
                             flex: 9,
-                            child: LibraryPanel(controller: widget.controller),
+                            child: LibraryPanel(
+                              controller: widget.controller,
+                              initialTabIndex: _desktopPanelTab,
+                            ),
                           ),
                         ],
                       ),
@@ -133,7 +146,7 @@ class _DeckScreenState extends State<DeckScreen> {
                     child: Column(
                       children: [
                         _buildHiFiDeck(isWide: false),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 12),
                         _buildMobileQuickBar(),
                       ],
                     ),
@@ -151,6 +164,18 @@ class _DeckScreenState extends State<DeckScreen> {
     final ctrl = widget.controller;
     final item = ctrl.currentItem;
     final isStream = item?.isStream ?? false;
+    final hasLyrics = ctrl.currentLyrics != null && !ctrl.currentLyrics!.isEmpty;
+
+    String? liveLyricLine;
+    if (ctrl.currentLyrics != null && ctrl.currentLyrics!.hasSynced) {
+      final idx = ctrl.currentLyrics!.activeIndexAt(
+        ctrl.position,
+        offset: Duration(milliseconds: ctrl.lyricsOffsetMs),
+      );
+      if (idx >= 0 && idx < ctrl.currentLyrics!.syncedLines.length) {
+        liveLyricLine = ctrl.currentLyrics!.syncedLines[idx].text;
+      }
+    }
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -195,38 +220,46 @@ class _DeckScreenState extends State<DeckScreen> {
                   ],
                 ),
               ),
-              const SizedBox(width: 9),
-              const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'RETROTAPE',
-                    style: TextStyle(
-                      color: Color(0xFFF5F7FB),
-                      fontSize: 15,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 2.6,
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'RETROTAPE',
+                      style: TextStyle(
+                        color: Color(0xFFF5F7FB),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 2.4,
+                      ),
                     ),
-                  ),
-                  Text(
-                    'STEREO CASSETTE DECK · RT-84',
-                    style: TextStyle(
-                      color: Color(0xFF8C94A6),
-                      fontSize: 9,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.4,
+                    Text(
+                      'STEREO DECK · RT-84',
+                      style: TextStyle(
+                        color: Color(0xFF8C94A6),
+                        fontSize: 9,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.3,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-              const Spacer(),
+              _FaceplatePillButton(
+                icon: Icons.lyrics_rounded,
+                label: 'LETRAS',
+                active: hasLyrics,
+                onTap: () => _openLyrics(isWide: isWide),
+              ),
+              const SizedBox(width: 5),
               _FaceplatePillButton(
                 icon: Icons.flip_rounded,
-                label: ctrl.isSideB ? 'LADO B' : 'LADO A',
+                label: ctrl.isSideB ? 'B' : 'A',
                 active: ctrl.isSideB,
                 onTap: ctrl.flipSide,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
               _FaceplatePillButton(
                 icon: ctrl.sfxEnabled
                     ? Icons.volume_up_rounded
@@ -249,7 +282,7 @@ class _DeckScreenState extends State<DeckScreen> {
           CassetteWidget(
             skin: ctrl.currentSkin,
             title: item?.title ?? 'RETROTAPE MIX',
-            subtitle: item?.subtitle ?? 'Carga música o elige una emisora',
+            subtitle: item?.subtitle ?? 'Elige una carpeta o emisora',
             isSideB: ctrl.isSideB,
             isStream: isStream,
             progress: ctrl.progress,
@@ -257,6 +290,51 @@ class _DeckScreenState extends State<DeckScreen> {
             isEjected: ctrl.isEjected,
             onTapFlip: ctrl.flipSide,
           ),
+
+          // Live synced lyric ticker right below cassette when active
+          if (liveLyricLine != null) ...[
+            const SizedBox(height: 10),
+            GestureDetector(
+              onTap: () => _openLyrics(isWide: isWide),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF19160E),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: const Color(0xFFF5B942).withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.lyrics_rounded,
+                      size: 15,
+                      color: Color(0xFFF5B942),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        child: Text(
+                          liveLyricLine,
+                          key: ValueKey(liveLyricLine),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFFFFE599),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
 
           const SizedBox(height: 12),
 
@@ -288,7 +366,7 @@ class _DeckScreenState extends State<DeckScreen> {
             onEject: () async {
               await ctrl.triggerEject();
               if (!isWide && mounted) {
-                _openMobileDrawer();
+                _openMobileDrawer(initialTab: 0);
               }
             },
           ),
@@ -388,7 +466,9 @@ class _DeckScreenState extends State<DeckScreen> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      isStream ? 'FM STREAM' : ctrl.currentSkin.typeBadge,
+                      isStream
+                          ? 'FM · ${item!.genre.toUpperCase()}'
+                          : ctrl.currentSkin.typeBadge,
                       style: const TextStyle(
                         color: Color(0xFF66B88D),
                         fontFamily: 'monospace',
@@ -417,7 +497,6 @@ class _DeckScreenState extends State<DeckScreen> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              // Mechanical 4-digit counter
               Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -570,23 +649,52 @@ class _DeckScreenState extends State<DeckScreen> {
     return Row(
       children: [
         Expanded(
+          flex: 3,
           child: FilledButton.icon(
             style: FilledButton.styleFrom(
               backgroundColor: const Color(0xFF1F242E),
               foregroundColor: const Color(0xFFF5B942),
-              padding: const EdgeInsets.symmetric(vertical: 13),
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
                 side: const BorderSide(color: Color(0xFF343B4B)),
               ),
             ),
-            onPressed: _openMobileDrawer,
-            icon: const Icon(Icons.queue_music_rounded, size: 19),
+            onPressed: () => _openMobileDrawer(initialTab: 0),
+            icon: const Icon(Icons.folder_copy_rounded, size: 17),
             label: Text(
-              'Cintas (${ctrl.localTracks.length}) · Radios (${ctrl.radioStations.length}) · Skins',
+              'Biblioteca (${ctrl.localTracks.length}) · Radios (${ctrl.radioStations.length})',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontWeight: FontWeight.w800,
-                fontSize: 12.5,
+                fontSize: 12,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 2,
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF1F242E),
+              foregroundColor: const Color(0xFF42F59B),
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: const BorderSide(color: Color(0xFF2B4237)),
+              ),
+            ),
+            onPressed: () => _openMobileDrawer(initialTab: 2),
+            icon: const Icon(Icons.lyrics_rounded, size: 17),
+            label: const Text(
+              'Letras Sync',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 12,
               ),
             ),
           ),
@@ -615,7 +723,7 @@ class _FaceplatePillButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(8),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
         decoration: BoxDecoration(
           color: active ? const Color(0xFF2B2415) : const Color(0xFF12151B),
           borderRadius: BorderRadius.circular(8),
@@ -630,7 +738,7 @@ class _FaceplatePillButton extends StatelessWidget {
           children: [
             Icon(
               icon,
-              size: 14,
+              size: 13.5,
               color:
                   active ? const Color(0xFFF5B942) : const Color(0xFF8C94A6),
             ),
@@ -641,9 +749,9 @@ class _FaceplatePillButton extends StatelessWidget {
                 color: active
                     ? const Color(0xFFF5B942)
                     : const Color(0xFF9EA6B8),
-                fontSize: 10,
+                fontSize: 9.5,
                 fontWeight: FontWeight.w800,
-                letterSpacing: 0.7,
+                letterSpacing: 0.6,
               ),
             ),
           ],

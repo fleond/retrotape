@@ -1,30 +1,18 @@
 # RetroTape 📼
 
-Reproductor de música retro multiplataforma (**Android APK**, **Windows** y **Linux**) construido en **Flutter**, con animaciones de cassettes clásicos, física realista de carretes, medidor VU y sonidos mecánicos.
+Reproductor de música retro multiplataforma (**Android APK**, **Windows** y **Linux**) construido en **Flutter**, con animaciones de cassettes clásicos, física realista de carretes, biblioteca recursiva por carpetas, letras sincronizadas y emisoras Rock/Metal online.
 
 ## Características
-- **4 diseños de cassette intercambiables:**
-  - *TDK D-90 Clásico* (crema y rojo)
-  - *Maxell XL-II Cromado* (negro y dorado metálico)
-  - *Clear Smoke '90s* (acrílico ahumado transparente con rodillos internos visibles)
-  - *Synthwave Neón '84* (índigo, magenta y cian)
-- **Física realista de cinta:** el radio del carrete izquierdo disminuye mientras el derecho crece según el progreso de la pista, y cada carrete ajusta su velocidad angular como un cassette físico real.
-- **Botones mecánicos con sonidos WAV integrados:** Play, Pause, Stop, REW, FF y Eject con efectos sonoros táctiles (activables/desactivables).
-- **Medidor VU estéreo:** alterna entre agujas analógicas retro y barras LED segmentadas.
-- **Música local + Emisoras Online:** reproduce archivos locales (`MP3`, `FLAC`, `WAV`, `OGG`, `M4A`, `AAC`, `OPUS`) y streams de radio por URL (incluye emisoras libres precargadas y botón para añadir tus propias URLs).
-- **Compilación automática en la nube (GitHub Actions):** genera el `.apk` de Android, el ejecutable de Windows y el paquete de Linux automáticamente en cada push.
+- **4 diseños de cassette intercambiables:** *TDK D-90 Clásico*, *Maxell XL-II Cromado*, *Clear Smoke '90s* y *Synthwave Neón '84*.
+- **Física realista de cinta:** el tamaño de los rollos y la velocidad angular de cada carrete responden en tiempo real al progreso de la canción, con cambio de **Lado A / Lado B**.
+- **Biblioteca recursiva por carpetas:** selecciona una o varias carpetas de música (`MP3`, `FLAC`, `WAV`, `OGG`, `M4A`, `AAC`, `OPUS`, `WMA`), escanea todas sus subcarpetas automáticamente, filtra por búsqueda o álbum/subcarpeta y re-escanea cuando añadas música nueva.
+- **Emisoras de Rock, Metal, Synth y Chill:** 16 emisoras precargadas (incluyendo 10 canales de Heavy Metal, Symphonic Metal, Hard Rock y Classic Rock) con filtros por género y opción para añadir tus propias URLs.
+- **Letras sincronizadas (LRC + LRCLIB):** carga automáticamente archivos `.lrc` locales, permite buscar letras sincronizadas en línea en **LRCLIB**, muestra karaoke sincronizado con desplazamiento automático (y barra en vivo bajo el cassette), salto al tocar cualquier línea y ajuste de desfase `±0.5s`.
+- **Botones mecánicos con sonidos WAV + Medidor VU dual (analógico y LED).**
 
-## Descargar builds compilados
-Ve a la pestaña **Actions** de este repositorio, abre la última ejecución exitosa de **Build RetroTape (Android, Windows & Linux)** y descarga en la sección **Artifacts**:
-- `retrotape-android-apk` → contiene `RetroTape-release.apk` (listo para instalar en Android)
-- `retrotape-windows-x64` → aplicación portátil para Windows
-- `retrotape-linux-x64` → aplicación portátil para Linux
-
-## Desarrollo local (opcional)
-Si instalas Flutter localmente:
-```bash
-flutter create --platforms=android,linux,windows --org com.fleond --project-name retrotape .
-python3 .github/scripts/configure_platforms.py
-flutter pub get
-flutter run
-```
+## Descargas directas
+Ve a la sección **[Releases](https://github.com/fleond/retrotape/releases)** para descargar en 1 clic:
+- `RetroTape-android-arm64-v8a.apk` (recomendado para teléfonos Android modernos)
+- `RetroTape-android-universal.apk` (compatible con todas las arquitecturas)
+- `RetroTape-windows-x64.zip` (Windows portátil)
+- `RetroTape-linux-x64.tar.gz` (Linux portátil)

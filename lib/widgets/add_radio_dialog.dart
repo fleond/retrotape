@@ -31,8 +31,10 @@ class _AddRadioDialogState extends State<AddRadioDialog> {
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
   final _urlCtrl = TextEditingController();
-  final _genreCtrl = TextEditingController();
   late String _selectedSkinId;
+  String _selectedGenre = 'Rock';
+
+  static const _genres = ['Metal', 'Rock', 'Synth', 'Chill'];
 
   @override
   void initState() {
@@ -44,7 +46,6 @@ class _AddRadioDialogState extends State<AddRadioDialog> {
   void dispose() {
     _nameCtrl.dispose();
     _urlCtrl.dispose();
-    _genreCtrl.dispose();
     super.dispose();
   }
 
@@ -54,7 +55,7 @@ class _AddRadioDialogState extends State<AddRadioDialog> {
       AddRadioResult(
         name: _nameCtrl.text.trim(),
         url: _urlCtrl.text.trim(),
-        genre: _genreCtrl.text.trim(),
+        genre: _selectedGenre,
         skinId: _selectedSkinId,
       ),
     );
@@ -94,7 +95,7 @@ class _AddRadioDialogState extends State<AddRadioDialog> {
                 style: const TextStyle(color: Colors.white),
                 decoration: _inputDecoration(
                   label: 'Nombre de la emisora',
-                  hint: 'Ej. Retro FM 80s',
+                  hint: 'Ej. Metal FM 80s',
                 ),
                 validator: (v) => (v == null || v.trim().isEmpty)
                     ? 'Escribe un nombre'
@@ -119,14 +120,38 @@ class _AddRadioDialogState extends State<AddRadioDialog> {
                   return null;
                 },
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _genreCtrl,
-                style: const TextStyle(color: Colors.white),
-                decoration: _inputDecoration(
-                  label: 'Género o descripción (opcional)',
-                  hint: 'Ej. Rock clásico · Stereo',
+              const SizedBox(height: 14),
+              const Text(
+                'Género',
+                style: TextStyle(
+                  color: Color(0xFF9EA6B8),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
                 ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: _genres.map((genre) {
+                  final selected = genre == _selectedGenre;
+                  return ChoiceChip(
+                    label: Text(genre),
+                    selected: selected,
+                    selectedColor: genre == 'Metal'
+                        ? const Color(0xFFE94B3C)
+                        : const Color(0xFFF5B942),
+                    backgroundColor: const Color(0xFF252A34),
+                    labelStyle: TextStyle(
+                      color: selected
+                          ? const Color(0xFF141519)
+                          : const Color(0xFFD0D6E2),
+                      fontWeight: FontWeight.w800,
+                      fontSize: 11.5,
+                    ),
+                    onSelected: (_) => setState(() => _selectedGenre = genre),
+                  );
+                }).toList(),
               ),
               const SizedBox(height: 14),
               const Text(

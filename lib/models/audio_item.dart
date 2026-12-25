@@ -5,6 +5,9 @@ class AudioItem {
   final String uri;
   final bool isStream;
   final String? preferredSkinId;
+  final String artist;
+  final String folder;
+  final String genre;
 
   const AudioItem({
     required this.id,
@@ -13,6 +16,9 @@ class AudioItem {
     required this.uri,
     required this.isStream,
     this.preferredSkinId,
+    this.artist = '',
+    this.folder = '',
+    this.genre = 'General',
   });
 
   AudioItem copyWith({
@@ -22,6 +28,9 @@ class AudioItem {
     String? uri,
     bool? isStream,
     String? preferredSkinId,
+    String? artist,
+    String? folder,
+    String? genre,
   }) {
     return AudioItem(
       id: id ?? this.id,
@@ -30,7 +39,18 @@ class AudioItem {
       uri: uri ?? this.uri,
       isStream: isStream ?? this.isStream,
       preferredSkinId: preferredSkinId ?? this.preferredSkinId,
+      artist: artist ?? this.artist,
+      folder: folder ?? this.folder,
+      genre: genre ?? this.genre,
     );
+  }
+
+  /// Suggested search query for synchronized lyrics lookup.
+  String get lyricsSearchQuery {
+    if (artist.isNotEmpty) {
+      return '$artist $title'.trim();
+    }
+    return title.trim();
   }
 
   Map<String, dynamic> toJson() => {
@@ -40,6 +60,9 @@ class AudioItem {
         'uri': uri,
         'isStream': isStream,
         'preferredSkinId': preferredSkinId,
+        'artist': artist,
+        'folder': folder,
+        'genre': genre,
       };
 
   factory AudioItem.fromJson(Map<String, dynamic> json) {
@@ -51,18 +74,116 @@ class AudioItem {
       uri: json['uri'] as String? ?? '',
       isStream: json['isStream'] as bool? ?? false,
       preferredSkinId: json['preferredSkinId'] as String?,
+      artist: json['artist'] as String? ?? '',
+      folder: json['folder'] as String? ?? '',
+      genre: json['genre'] as String? ?? 'General',
     );
   }
 
+  static const List<String> radioGenres = [
+    'Todas',
+    'Metal',
+    'Rock',
+    'Synth',
+    'Chill',
+  ];
+
   static const List<AudioItem> defaultStations = [
+    // METAL
     AudioItem(
-      id: 'somafm_groovesalad',
-      title: 'SomaFM Groove Salad',
-      subtitle: 'Ambient / Downtempo · San Francisco',
-      uri: 'https://ice2.somafm.com/groovesalad-128-mp3',
+      id: 'somafm_metal_detector',
+      title: 'SomaFM Metal Detector',
+      subtitle: 'Heavy, Thrash, Doom & Prog Metal',
+      uri: 'https://ice6.somafm.com/metal-128-mp3',
+      isStream: true,
+      preferredSkinId: 'maxell_chrome',
+      genre: 'Metal',
+    ),
+    AudioItem(
+      id: 'rockantenne_heavy_metal',
+      title: 'ROCK ANTENNE Heavy Metal',
+      subtitle: 'Heavy Metal 24/7 · Non-Stop',
+      uri: 'https://stream.rockantenne.de/heavy-metal/stream/mp3',
+      isStream: true,
+      preferredSkinId: 'maxell_chrome',
+      genre: 'Metal',
+    ),
+    AudioItem(
+      id: 'radiobob_metal',
+      title: 'RADIO BOB! Metal',
+      subtitle: 'Pure Heavy, Thrash & Power Metal',
+      uri: 'http://streams.radiobob.de/bob-metal/mp3-192/mediaplayer',
       isStream: true,
       preferredSkinId: 'tdk_classic',
+      genre: 'Metal',
     ),
+    AudioItem(
+      id: 'radiobob_hartesaite',
+      title: 'RADIO BOB! Harte Saite',
+      subtitle: 'Hard Rock & Modern Metal',
+      uri: 'http://streams.radiobob.de/bob-hartesaite/mp3-192/mediaplayer',
+      isStream: true,
+      preferredSkinId: 'maxell_chrome',
+      genre: 'Metal',
+    ),
+    AudioItem(
+      id: 'radiobob_symphonic_metal',
+      title: 'RADIO BOB! Symphonic Metal',
+      subtitle: 'Symphonic, Gothic & Melodic Metal',
+      uri: 'http://streams.radiobob.de/bob-symphonicmetal/mp3-192/mediaplayer',
+      isStream: true,
+      preferredSkinId: 'synthwave_neon',
+      genre: 'Metal',
+    ),
+
+    // ROCK
+    AudioItem(
+      id: 'rockantenne_hard_rock',
+      title: 'ROCK ANTENNE Hard Rock',
+      subtitle: 'Hard Rock Classics & Anthems',
+      uri: 'https://stream.rockantenne.de/rock-antenne-hard-rock/stream/mp3',
+      isStream: true,
+      preferredSkinId: 'tdk_classic',
+      genre: 'Rock',
+    ),
+    AudioItem(
+      id: 'rockantenne_classic_perlen',
+      title: 'ROCK ANTENNE Classic Perlen',
+      subtitle: 'Classic Rock · 70s & 80s Legends',
+      uri: 'https://stream.rockantenne.de/classic-perlen/stream/mp3',
+      isStream: true,
+      preferredSkinId: 'tdk_classic',
+      genre: 'Rock',
+    ),
+    AudioItem(
+      id: 'radiobob_classic_rock',
+      title: 'RADIO BOB! Classic Rock',
+      subtitle: 'Classic Rock & Guitar Anthems',
+      uri: 'http://streams.radiobob.de/bob-classicrock/mp3-128/mediaplayer',
+      isStream: true,
+      preferredSkinId: 'tdk_classic',
+      genre: 'Rock',
+    ),
+    AudioItem(
+      id: 'radioparadise_rock',
+      title: 'Radio Paradise Rock Mix',
+      subtitle: 'Eclectic & Classic Rock Mix',
+      uri: 'https://stream.radioparadise.com/rock-128',
+      isStream: true,
+      preferredSkinId: 'clear_smoke',
+      genre: 'Rock',
+    ),
+    AudioItem(
+      id: 'somafm_seventies',
+      title: 'SomaFM Left Coast 70s',
+      subtitle: '70s Classic Rock & Album Cuts',
+      uri: 'https://ice2.somafm.com/seventies-128-mp3',
+      isStream: true,
+      preferredSkinId: 'tdk_classic',
+      genre: 'Rock',
+    ),
+
+    // SYNTH / ELECTRONIC
     AudioItem(
       id: 'nightride_synthwave',
       title: 'Nightride FM',
@@ -70,22 +191,7 @@ class AudioItem {
       uri: 'https://stream.nightride.fm/nightride.mp3',
       isStream: true,
       preferredSkinId: 'synthwave_neon',
-    ),
-    AudioItem(
-      id: 'somafm_spacestation',
-      title: 'SomaFM Space Station',
-      subtitle: 'Spaced-out Electronica · Ambient',
-      uri: 'https://ice2.somafm.com/spacestation-128-mp3',
-      isStream: true,
-      preferredSkinId: 'clear_smoke',
-    ),
-    AudioItem(
-      id: 'somafm_lush',
-      title: 'SomaFM Lush',
-      subtitle: 'Mellow Vocals & Dream Pop',
-      uri: 'https://ice2.somafm.com/lush-128-mp3',
-      isStream: true,
-      preferredSkinId: 'maxell_chrome',
+      genre: 'Synth',
     ),
     AudioItem(
       id: 'somafm_defcon',
@@ -94,14 +200,45 @@ class AudioItem {
       uri: 'https://ice2.somafm.com/defcon-128-mp3',
       isStream: true,
       preferredSkinId: 'synthwave_neon',
+      genre: 'Synth',
+    ),
+
+    // CHILL / AMBIENT
+    AudioItem(
+      id: 'somafm_groovesalad',
+      title: 'SomaFM Groove Salad',
+      subtitle: 'Ambient / Downtempo · San Francisco',
+      uri: 'https://ice2.somafm.com/groovesalad-128-mp3',
+      isStream: true,
+      preferredSkinId: 'clear_smoke',
+      genre: 'Chill',
+    ),
+    AudioItem(
+      id: 'somafm_spacestation',
+      title: 'SomaFM Space Station',
+      subtitle: 'Spaced-out Electronica · Ambient',
+      uri: 'https://ice2.somafm.com/spacestation-128-mp3',
+      isStream: true,
+      preferredSkinId: 'clear_smoke',
+      genre: 'Chill',
+    ),
+    AudioItem(
+      id: 'somafm_lush',
+      title: 'SomaFM Lush',
+      subtitle: 'Mellow Vocals & Dream Pop',
+      uri: 'https://ice2.somafm.com/lush-128-mp3',
+      isStream: true,
+      preferredSkinId: 'maxell_chrome',
+      genre: 'Chill',
     ),
     AudioItem(
       id: 'radioparadise_mellow',
       title: 'Radio Paradise Mellow',
-      subtitle: 'Eclectic Rock / Acoustic / Soul',
+      subtitle: 'Acoustic, Folk & Soft Rock',
       uri: 'https://stream.radioparadise.com/mellow-128',
       isStream: true,
       preferredSkinId: 'tdk_classic',
+      genre: 'Chill',
     ),
   ];
 }

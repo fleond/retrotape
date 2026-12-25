@@ -181,12 +181,11 @@ jobs:
           - **Windows x64 (portátil):** `RetroTape-windows-x64.zip` *(descomprimir y ejecutar `retrotape.exe`)*
           - **Linux x64 (portátil):** `RetroTape-linux-x64.tar.gz` *(requiere `libmpv` instalado)*
 
-          ### Novedades incluidas
-          - 4 diseños de cassette intercambiables (*TDK D-90 Clásico*, *Maxell XL-II Cromado*, *Clear Smoke '90s* y *Synthwave Neón '84*)
-          - Carretes con física realista de cinta y cambio de Lado A / Lado B
-          - Medidor VU estéreo dual (agujas analógicas retro y barras LED con pico)
-          - Botones mecánicos con sonidos WAV integrados (silenciables)
-          - Reproducción de música local (`MP3`, `FLAC`, `WAV`, `OGG`, `M4A`, `AAC`, `OPUS`) + emisoras online por URL
+          ### Novedades en esta versión
+          - **Biblioteca musical con escaneo recursivo por carpetas:** selecciona una o más carpetas de música y explora automáticamente todas sus subcarpetas, con búsqueda interna y filtro por carpeta/álbum.
+          - **10 emisoras de Rock y Metal:** SomaFM Metal Detector, ROCK ANTENNE (Heavy Metal, Hard Rock, Classic Perlen), RADIO BOB! (Metal, Harte Saite, Symphonic Metal, Classic Rock), Radio Paradise Rock Mix y SomaFM Left Coast 70s, con filtros por género (`Todas`, `Metal`, `Rock`, `Synth`, `Chill`).
+          - **Visor y buscador de letras sincronizadas:** lee archivos `.lrc` locales automáticamente, busca letras sincronizadas en línea vía **LRCLIB**, resalta y desplaza la letra en vivo con karaoke interactivo (toca cualquier línea para saltar a ese instante) y permite ajustar desfase `±0.5s`.
+          - **4 diseños de cassette retro + carretes físicos + medidor VU dual + botones mecánicos con SFX WAV.**
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
