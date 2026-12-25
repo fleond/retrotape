@@ -105,11 +105,13 @@ jobs:
           "$APKSIGNER" verify --print-certs dist/RetroTape-android-universal.apk | grep -q "CN=RetroTape"
           echo "Verified: both APKs are signed with persistent RetroTape release certificate."
           if [ -n "$AAPT2" ]; then
-            echo "=== Verifying native RetroMediaService & vector icons inside arm64-v8a APK ==="
+            echo "=== Verifying native RetroMediaService, Cassette Widget & icons inside arm64-v8a APK ==="
             "$AAPT2" dump resources dist/RetroTape-android-arm64-v8a.apk | grep -q "drawable/ic_stat_cassette"
             "$AAPT2" dump resources dist/RetroTape-android-arm64-v8a.apk | grep -q "drawable/ic_media_play"
-            echo "OK: all monochrome notification icons are present inside release APK!"
-            "$AAPT2" dump xmltree dist/RetroTape-android-arm64-v8a.apk --file AndroidManifest.xml | grep -E "RetroMediaService|MediaBrowserService|FOREGROUND_SERVICE_MEDIA_PLAYBACK|POST_NOTIFICATIONS|automotive_app_desc"
+            "$AAPT2" dump resources dist/RetroTape-android-arm64-v8a.apk | grep -q "layout/widget_retro_cassette"
+            "$AAPT2" dump resources dist/RetroTape-android-arm64-v8a.apk | grep -q "xml/retro_cassette_widget_info"
+            echo "OK: notification icons & Retro Cassette home widget resources are present inside release APK!"
+            "$AAPT2" dump xmltree dist/RetroTape-android-arm64-v8a.apk --file AndroidManifest.xml | grep -E "RetroMediaService|MediaBrowserService|RetroCassetteWidgetProvider|APPWIDGET_UPDATE|FOREGROUND_SERVICE_MEDIA_PLAYBACK|POST_NOTIFICATIONS|automotive_app_desc"
           fi
 
       - name: Clean temporary keystore files
@@ -225,12 +227,10 @@ jobs:
           - **Windows x64 (portátil):** `RetroTape-windows-x64.zip` *(descomprimir y ejecutar `retrotape.exe`)*
           - **Linux x64 (portátil):** `RetroTape-linux-x64.tar.gz` *(requiere `libmpv` instalado)*
 
-          ### Novedades en esta versión (`v1.4.0`)
-          - **Modo Oscuro y Modo Claro (1 toque):** chasis cepillado grafito con acentos ámbar (Oscuro) y aluminio plateado/perla con acentos azul cobalto (Claro), persistido automáticamente.
-          - **Teclado mecánico estilo Sony CFS-1000 / ZILBA'P:** 6 teclas físicas 3D tipo piano metálicas en pozo oscuro con franja superior serigrafiada, etiqueta roja clásica de Sony (`CINTAS`) y enclavamiento físico al presionar `PLAY`/`PAUSE`.
-          - **Medidores VU rediseñados:** doble dial analógico en abanico con LEDs centrales `PEAK` (verde en Oscuro / azul en Claro) y barra LED horizontal ancha con escala graduada `dB -20 .. 0 .. +7`.
-          - **12 skins clásicos:** añade **BASF LH extra I '84** junto a toda la colección **Maxell 1986**, TDK, Sony, BASF Chrome, Clear Smoke y Synthwave.
-          - **Controles nativos en notificaciones, pantalla bloqueada, Walkman WM-EX610 y Android Auto** + actualización directa con firma oficial `CN=RetroTape`.
+          ### Novedades en esta versión (`v1.5.0`)
+          - **Letras sincronizadas en vivo en pantalla de bloqueo y notificaciones:** cuando una canción tiene letra LRC/LRCLIB, la línea actual (`♪ ...`) aparece automáticamente en la notificación multimedia, pantalla bloqueada, isla dinámica y dispositivos Bluetooth, con botón rápido **ON / OFF** en la pestaña **LETRAS**.
+          - **Widget Cassette Retro para la pantalla de inicio (`4×2` redimensionable):** muestra un cassette dibujado con los colores del skin activo, carretes en movimiento, título y letra/artista en vivo, más controles directos (`|<<`, `▶ / ❚❚`, `>>|`, `■`) y botón rápido **"Añadir widget cassette a la pantalla de inicio"** dentro de **SKINS**.
+          - **Modo Oscuro / Claro, teclado mecánico Sony CFS-1000 / ZILBA'P, Walkman WM-EX610 y 12 skins clásicos** + actualización directa con firma oficial `CN=RetroTape`.
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then

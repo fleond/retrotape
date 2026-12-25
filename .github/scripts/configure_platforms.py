@@ -139,7 +139,476 @@ DRAWABLE_VECTORS = {
     <path android:fillColor="#FFFFFFFF" android:pathData="M6,6h12v12H6V6z" />
 </vector>
 """,
+    "widget_btn_bg.xml": """<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#CC1B2029" />
+    <stroke android:width="1dp" android:color="#66FFFFFF" />
+    <corners android:radius="8dp" />
+</shape>
+""",
 }
+
+
+WIDGET_LAYOUT_XML = """<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="4dp">
+
+    <ImageView
+        android:id="@+id/widget_cassette_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:contentDescription="RetroTape Cassette" />
+
+    <!-- Track title & live lyric overlay placed cleanly across the cassette label -->
+    <LinearLayout
+        android:id="@+id/widget_label_box"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentTop="true"
+        android:layout_marginStart="28dp"
+        android:layout_marginEnd="28dp"
+        android:layout_marginTop="24dp"
+        android:orientation="vertical"
+        android:gravity="center_horizontal">
+
+        <TextView
+            android:id="@+id/widget_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="RetroTape"
+            android:textColor="#FFF6E7C1"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:fontFamily="monospace" />
+
+        <TextView
+            android:id="@+id/widget_subtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="1dp"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="Toca para abrir"
+            android:textColor="#FFD9AE52"
+            android:textSize="10.5sp"
+            android:fontFamily="monospace" />
+    </LinearLayout>
+
+    <!-- Physical transport controls seated along the bottom cassette bridge -->
+    <LinearLayout
+        android:id="@+id/widget_controls"
+        android:layout_width="wrap_content"
+        android:layout_height="34dp"
+        android:layout_alignParentBottom="true"
+        android:layout_centerHorizontal="true"
+        android:layout_marginBottom="8dp"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/widget_btn_prev"
+            android:layout_width="40dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/widget_btn_bg"
+            android:contentDescription="Anterior"
+            android:padding="6dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_media_prev" />
+
+        <ImageButton
+            android:id="@+id/widget_btn_play_pause"
+            android:layout_width="48dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/widget_btn_bg"
+            android:contentDescription="Reproducir o pausar"
+            android:padding="5dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_media_play" />
+
+        <ImageButton
+            android:id="@+id/widget_btn_next"
+            android:layout_width="40dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/widget_btn_bg"
+            android:contentDescription="Siguiente"
+            android:padding="6dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_media_next" />
+
+        <ImageButton
+            android:id="@+id/widget_btn_stop"
+            android:layout_width="40dp"
+            android:layout_height="32dp"
+            android:background="@drawable/widget_btn_bg"
+            android:contentDescription="Detener"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_media_stop" />
+    </LinearLayout>
+</RelativeLayout>
+"""
+
+
+WIDGET_INFO_XML = """<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/retrotape_widget_desc"
+    android:initialLayout="@layout/widget_retro_cassette"
+    android:minWidth="250dp"
+    android:minHeight="130dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />
+"""
+
+
+RETRO_WIDGET_PROVIDER_KT = """package com.fleond.retrotape
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.os.Build
+import android.widget.RemoteViews
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+class RetroCassetteWidgetProvider : AppWidgetProvider() {
+
+    companion object {
+        private const val PREFS_NAME = "retrotape_widget_state"
+
+        fun saveStateAndUpdate(
+            context: Context,
+            title: String,
+            subtitle: String,
+            isPlaying: Boolean,
+            accentColor: Int,
+            shellColor: Int,
+            labelBgColor: Int,
+            labelTextColor: Int,
+            skinName: String,
+            progress: Float,
+            reelAngle: Float
+        ) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putString("title", title)
+                .putString("subtitle", subtitle)
+                .putBoolean("isPlaying", isPlaying)
+                .putInt("accentColor", accentColor)
+                .putInt("shellColor", shellColor)
+                .putInt("labelBgColor", labelBgColor)
+                .putInt("labelTextColor", labelTextColor)
+                .putString("skinName", skinName)
+                .putFloat("progress", progress)
+                .putFloat("reelAngle", reelAngle)
+                .apply()
+
+            updateAllWidgets(context)
+        }
+
+        fun updateAllWidgets(context: Context) {
+            val manager = AppWidgetManager.getInstance(context)
+            val component = ComponentName(context, RetroCassetteWidgetProvider::class.java)
+            val ids = manager.getAppWidgetIds(component)
+            if (ids.isEmpty()) return
+
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val title = prefs.getString("title", "RetroTape") ?: "RetroTape"
+            val subtitle = prefs.getString("subtitle", "Toca para reproducir") ?: "Toca para reproducir"
+            val isPlaying = prefs.getBoolean("isPlaying", false)
+            val accentColor = prefs.getInt("accentColor", 0xFFD9AE52.toInt())
+            val shellColor = prefs.getInt("shellColor", 0xFF1A1B20.toInt())
+            val labelBgColor = prefs.getInt("labelBgColor", 0xFF1E1E22.toInt())
+            val labelTextColor = prefs.getInt("labelTextColor", 0xFFF6E7C1.toInt())
+            val skinName = prefs.getString("skinName", "MAXELL XLII '86") ?: "MAXELL XLII '86"
+            val progress = prefs.getFloat("progress", 0.35f)
+            val reelAngle = prefs.getFloat("reelAngle", 0.4f)
+
+            val cassetteBitmap = renderWidgetCassetteBitmap(
+                shellColor = shellColor,
+                labelBgColor = labelBgColor,
+                accentColor = accentColor,
+                skinName = skinName,
+                progress = progress,
+                reelAngle = reelAngle
+            )
+
+            val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val openPending = PendingIntent.getActivity(context, 300, openIntent, piFlags)
+
+            fun mediaPending(action: String, code: Int): PendingIntent {
+                val intent = Intent(context, RetroCassetteWidgetProvider::class.java).apply {
+                    this.action = action
+                }
+                return PendingIntent.getBroadcast(context, code, intent, piFlags)
+            }
+
+            for (appWidgetId in ids) {
+                val views = RemoteViews(context.packageName, R.layout.widget_retro_cassette)
+                views.setImageViewBitmap(R.id.widget_cassette_bg, cassetteBitmap)
+                views.setTextViewText(R.id.widget_title, title)
+                views.setTextViewText(R.id.widget_subtitle, subtitle)
+                views.setTextColor(R.id.widget_title, labelTextColor)
+                views.setTextColor(R.id.widget_subtitle, accentColor)
+                views.setImageViewResource(
+                    R.id.widget_btn_play_pause,
+                    if (isPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play
+                )
+
+                views.setOnClickPendingIntent(R.id.widget_cassette_bg, openPending)
+                views.setOnClickPendingIntent(R.id.widget_label_box, openPending)
+                views.setOnClickPendingIntent(
+                    R.id.widget_btn_prev,
+                    mediaPending(RetroMediaService.ACTION_PREV, 301)
+                )
+                views.setOnClickPendingIntent(
+                    R.id.widget_btn_play_pause,
+                    mediaPending(RetroMediaService.ACTION_PLAY_PAUSE, 302)
+                )
+                views.setOnClickPendingIntent(
+                    R.id.widget_btn_next,
+                    mediaPending(RetroMediaService.ACTION_NEXT, 303)
+                )
+                views.setOnClickPendingIntent(
+                    R.id.widget_btn_stop,
+                    mediaPending(RetroMediaService.ACTION_STOP, 304)
+                )
+
+                manager.updateAppWidget(appWidgetId, views)
+            }
+        }
+
+        private fun renderWidgetCassetteBitmap(
+            shellColor: Int,
+            labelBgColor: Int,
+            accentColor: Int,
+            skinName: String,
+            progress: Float,
+            reelAngle: Float
+        ): Bitmap {
+            val w = 520f
+            val h = 300f
+            val bmp = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+            // Outer retro cassette shell
+            val darkerShell = Color.rgb(
+                (Color.red(shellColor) * 0.65f).toInt(),
+                (Color.green(shellColor) * 0.65f).toInt(),
+                (Color.blue(shellColor) * 0.65f).toInt()
+            )
+            paint.shader = LinearGradient(
+                0f, 0f, w, h,
+                shellColor, darkerShell,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRoundRect(RectF(4f, 4f, w - 4f, h - 4f), 22f, 22f, paint)
+            paint.shader = null
+
+            // Outer metallic bevel border
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 3f
+            paint.color = Color.argb(140, 210, 220, 235)
+            canvas.drawRoundRect(RectF(5f, 5f, w - 5f, h - 5f), 21f, 21f, paint)
+            paint.style = Paint.Style.FILL
+
+            // Cassette sticker label
+            val labelRect = RectF(34f, 22f, w - 34f, 210f)
+            paint.color = labelBgColor
+            canvas.drawRoundRect(labelRect, 12f, 12f, paint)
+
+            // Top colored header band matching active cassette skin
+            paint.color = accentColor
+            canvas.drawRoundRect(RectF(34f, 22f, w - 34f, 44f), 10f, 10f, paint)
+            canvas.drawRect(RectF(34f, 34f, w - 34f, 46f), paint)
+
+            // Skin name silkscreened on top header band
+            paint.color = Color.WHITE
+            paint.textSize = 14f
+            paint.isFakeBoldText = true
+            canvas.drawText(skinName.uppercase(), 48f, 39f, paint)
+
+            // Center smoked viewing window cavity
+            val winOuter = RectF(92f, 114f, w - 92f, 198f)
+            paint.color = Color.rgb(12, 14, 18)
+            canvas.drawRoundRect(winOuter, 38f, 38f, paint)
+
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2.5f
+            paint.color = Color.argb(120, 180, 190, 205)
+            canvas.drawRoundRect(winOuter, 38f, 38f, paint)
+            paint.style = Paint.Style.FILL
+
+            // Clip inside window to draw tape spools and spinning hubs
+            canvas.save()
+            val clipPath = Path().apply {
+                addRoundRect(RectF(96f, 118f, w - 96f, 194f), 34f, 34f, Path.Direction.CW)
+            }
+            canvas.clipPath(clipPath)
+
+            val p = progress.coerceIn(0f, 1f)
+            val hubR = 26f
+            val minTapeR = 30f
+            val maxTapeR = 64f
+            val leftR = sqrt(minTapeR * minTapeR + (1f - p) * (maxTapeR * maxTapeR - minTapeR * minTapeR))
+            val rightR = sqrt(minTapeR * minTapeR + p * (maxTapeR * maxTapeR - minTapeR * minTapeR))
+
+            val leftCx = 166f
+            val rightCx = w - 166f
+            val reelCy = 156f
+
+            // Tape packs
+            paint.color = Color.rgb(52, 31, 24)
+            canvas.drawCircle(leftCx, reelCy, leftR, paint)
+            canvas.drawCircle(rightCx, reelCy, rightR, paint)
+
+            // Center window progress ticks & bar
+            paint.color = Color.argb(95, 255, 255, 255)
+            for (i in 0..6) {
+                val tx = 218f + (84f * i / 6f)
+                canvas.drawLine(tx, 134f, tx, 144f, paint)
+            }
+            paint.color = Color.argb(60, 255, 255, 255)
+            canvas.drawRoundRect(RectF(216f, 174f, 304f, 180f), 3f, 3f, paint)
+            paint.color = accentColor
+            canvas.drawRoundRect(RectF(216f, 174f, 216f + 88f * p, 180f), 3f, 3f, paint)
+
+            // Rotating 6-tooth hubs
+            drawHub(canvas, leftCx, reelCy, hubR, accentColor, reelAngle)
+            drawHub(canvas, rightCx, reelCy, hubR, accentColor, reelAngle * 1.35f)
+
+            canvas.restore()
+
+            // Bottom trapezoid head bridge (behind transport buttons)
+            val bridge = Path().apply {
+                moveTo(92f, h - 4f)
+                lineTo(118f, 224f)
+                lineTo(w - 118f, 224f)
+                lineTo(w - 92f, h - 4f)
+                close()
+            }
+            paint.color = darkerShell
+            canvas.drawPath(bridge, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2f
+            paint.color = Color.argb(90, 200, 210, 225)
+            canvas.drawPath(bridge, paint)
+            paint.style = Paint.Style.FILL
+
+            // 4 corner Phillips screws
+            val screws = listOf(
+                Pair(22f, 22f),
+                Pair(w - 22f, 22f),
+                Pair(22f, h - 22f),
+                Pair(w - 22f, h - 22f)
+            )
+            for ((sx, sy) in screws) {
+                paint.color = Color.rgb(170, 178, 190)
+                canvas.drawCircle(sx, sy, 7f, paint)
+                paint.color = Color.rgb(45, 50, 58)
+                paint.strokeWidth = 2f
+                canvas.drawLine(sx - 4f, sy - 4f, sx + 4f, sy + 4f, paint)
+                canvas.drawLine(sx + 4f, sy - 4f, sx - 4f, sy + 4f, paint)
+            }
+
+            return bmp
+        }
+
+        private fun drawHub(
+            canvas: Canvas,
+            cx: Float,
+            cy: Float,
+            r: Float,
+            accentColor: Int,
+            angle: Float
+        ) {
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            paint.color = Color.rgb(235, 238, 242)
+            canvas.drawCircle(cx, cy, r, paint)
+            paint.color = Color.rgb(20, 22, 28)
+            canvas.drawCircle(cx, cy, r * 0.62f, paint)
+            paint.color = Color.rgb(235, 238, 242)
+            for (i in 0 until 6) {
+                val a = angle + (Math.PI * 2.0 / 6.0 * i).toFloat()
+                val tx = cx + cos(a) * r * 0.52f
+                val ty = cy + sin(a) * r * 0.52f
+                canvas.drawCircle(tx, ty, 3.2f, paint)
+            }
+            paint.color = accentColor
+            val mx = cx + cos(angle) * r * 0.80f
+            val my = cy + sin(angle) * r * 0.80f
+            canvas.drawCircle(mx, my, 3.0f, paint)
+        }
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            RetroMediaService.ACTION_PLAY_PAUSE -> handleWidgetAction(context, "togglePlayPause")
+            RetroMediaService.ACTION_PREV -> handleWidgetAction(context, "prev")
+            RetroMediaService.ACTION_NEXT -> handleWidgetAction(context, "next")
+            RetroMediaService.ACTION_STOP -> {
+                if (RetroMediaBridge.actionListener != null) {
+                    RetroMediaBridge.dispatch("stop")
+                }
+            }
+            else -> super.onReceive(context, intent)
+        }
+    }
+
+    private fun handleWidgetAction(context: Context, action: String) {
+        if (RetroMediaBridge.actionListener != null) {
+            RetroMediaBridge.dispatch(action)
+        } else {
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            context.startActivity(openIntent)
+        }
+    }
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        updateAllWidgets(context)
+    }
+}
+"""
 
 
 RETRO_MEDIA_SERVICE_KT = """package com.fleond.retrotape
@@ -208,12 +677,17 @@ class RetroMediaService : MediaBrowserService() {
         const val EXTRA_TITLE = "title"
         const val EXTRA_ARTIST = "artist"
         const val EXTRA_ALBUM = "album"
+        const val EXTRA_LYRIC_LINE = "lyricLine"
         const val EXTRA_PLAYING = "isPlaying"
         const val EXTRA_BUFFERING = "isBuffering"
         const val EXTRA_POSITION_MS = "positionMs"
         const val EXTRA_DURATION_MS = "durationMs"
         const val EXTRA_IS_STREAM = "isStream"
         const val EXTRA_ACCENT_COLOR = "accentColor"
+        const val EXTRA_SHELL_COLOR = "shellColor"
+        const val EXTRA_LABEL_BG_COLOR = "labelBgColor"
+        const val EXTRA_LABEL_TEXT_COLOR = "labelTextColor"
+        const val EXTRA_SKIN_NAME = "skinName"
 
         private const val ROOT_ID = "retrotape_root"
         private const val FOLDER_LIBRARY = "retrotape_library"
@@ -228,12 +702,18 @@ class RetroMediaService : MediaBrowserService() {
     private var currentTitle: String = "RetroTape"
     private var currentArtist: String = "Stereo Cassette Deck"
     private var currentAlbum: String = "RetroTape"
+    private var currentLyricLine: String = ""
     private var currentPlaying: Boolean = false
     private var currentBuffering: Boolean = false
     private var currentPositionMs: Long = 0L
     private var currentDurationMs: Long = 0L
     private var currentIsStream: Boolean = false
     private var currentAccentColor: Int = 0xFFD9AE52.toInt()
+    private var currentShellColor: Int = 0xFF1A1B20.toInt()
+    private var currentLabelBgColor: Int = 0xFF1E1E22.toInt()
+    private var currentLabelTextColor: Int = 0xFFF6E7C1.toInt()
+    private var currentSkinName: String = "Maxell XLII '86"
+    private var widgetReelAngle: Float = 0.0f
     private var cachedArtColor: Int = 0
     private var cachedArtwork: Bitmap? = null
 
@@ -285,27 +765,90 @@ class RetroMediaService : MediaBrowserService() {
                 currentTitle = intent.getStringExtra(EXTRA_TITLE) ?: currentTitle
                 currentArtist = intent.getStringExtra(EXTRA_ARTIST) ?: currentArtist
                 currentAlbum = intent.getStringExtra(EXTRA_ALBUM) ?: currentAlbum
+                currentLyricLine = intent.getStringExtra(EXTRA_LYRIC_LINE) ?: ""
                 currentPlaying = intent.getBooleanExtra(EXTRA_PLAYING, false)
                 currentBuffering = intent.getBooleanExtra(EXTRA_BUFFERING, false)
                 currentPositionMs = intent.getLongExtra(EXTRA_POSITION_MS, 0L)
                 currentDurationMs = intent.getLongExtra(EXTRA_DURATION_MS, 0L)
                 currentIsStream = intent.getBooleanExtra(EXTRA_IS_STREAM, false)
                 currentAccentColor = intent.getIntExtra(EXTRA_ACCENT_COLOR, currentAccentColor)
+                currentShellColor = intent.getIntExtra(EXTRA_SHELL_COLOR, currentShellColor)
+                currentLabelBgColor = intent.getIntExtra(EXTRA_LABEL_BG_COLOR, currentLabelBgColor)
+                currentLabelTextColor = intent.getIntExtra(EXTRA_LABEL_TEXT_COLOR, currentLabelTextColor)
+                currentSkinName = intent.getStringExtra(EXTRA_SKIN_NAME) ?: currentSkinName
+
+                if (currentPlaying) {
+                    widgetReelAngle = (widgetReelAngle + 0.55f) % 6.283f
+                }
 
                 updateMediaSessionAndNotification()
+                syncHomeScreenWidget()
             }
-            ACTION_PLAY_PAUSE -> RetroMediaBridge.dispatch("togglePlayPause")
-            ACTION_PREV -> RetroMediaBridge.dispatch("prev")
-            ACTION_NEXT -> RetroMediaBridge.dispatch("next")
+            ACTION_PLAY_PAUSE -> {
+                if (RetroMediaBridge.actionListener != null) {
+                    RetroMediaBridge.dispatch("togglePlayPause")
+                } else {
+                    launchMainApp()
+                }
+            }
+            ACTION_PREV -> {
+                if (RetroMediaBridge.actionListener != null) {
+                    RetroMediaBridge.dispatch("prev")
+                } else {
+                    launchMainApp()
+                }
+            }
+            ACTION_NEXT -> {
+                if (RetroMediaBridge.actionListener != null) {
+                    RetroMediaBridge.dispatch("next")
+                } else {
+                    launchMainApp()
+                }
+            }
             ACTION_STOP -> RetroMediaBridge.dispatch("stop")
             ACTION_STOP_SERVICE -> {
                 currentPlaying = false
                 currentBuffering = false
+                currentLyricLine = ""
                 updateStoppedState()
+                syncHomeScreenWidget()
                 stopSelf()
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun launchMainApp() {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        startActivity(openIntent)
+    }
+
+    private fun syncHomeScreenWidget() {
+        val displaySubtitle = if (currentLyricLine.isNotEmpty()) {
+            "♪ $currentLyricLine"
+        } else {
+            currentArtist
+        }
+        val progress = if (currentIsStream || currentDurationMs <= 0L) {
+            0.45f
+        } else {
+            (currentPositionMs.toFloat() / currentDurationMs.toFloat()).coerceIn(0f, 1f)
+        }
+        RetroCassetteWidgetProvider.saveStateAndUpdate(
+            context = this,
+            title = currentTitle,
+            subtitle = displaySubtitle,
+            isPlaying = currentPlaying,
+            accentColor = currentAccentColor,
+            shellColor = currentShellColor,
+            labelBgColor = currentLabelBgColor,
+            labelTextColor = currentLabelTextColor,
+            skinName = currentSkinName,
+            progress = progress,
+            reelAngle = widgetReelAngle
+        )
     }
 
     private fun ensureNotificationChannel() {
@@ -315,7 +858,7 @@ class RetroMediaService : MediaBrowserService() {
                 "Reproducción RetroTape",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Controles de música en notificaciones, isla y pantalla bloqueada"
+                description = "Controles de música y letras en vivo en notificaciones y pantalla bloqueada"
                 setShowBadge(false)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
@@ -332,7 +875,6 @@ class RetroMediaService : MediaBrowserService() {
         val canvas = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-        // Deep dark studio gradient background
         paint.shader = LinearGradient(
             0f, 0f, size.toFloat(), size.toFloat(),
             Color.rgb(24, 28, 38), Color.rgb(10, 12, 18),
@@ -341,23 +883,18 @@ class RetroMediaService : MediaBrowserService() {
         canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), paint)
         paint.shader = null
 
-        // Cassette shell
         paint.color = Color.rgb(34, 37, 46)
         canvas.drawRoundRect(RectF(22f, 58f, 234f, 198f), 14f, 14f, paint)
 
-        // Label body
         paint.color = Color.rgb(22, 24, 30)
         canvas.drawRoundRect(RectF(36f, 70f, 220f, 162f), 8f, 8f, paint)
 
-        // Accent header stripe matching active cassette skin
         paint.color = accentColor
         canvas.drawRoundRect(RectF(36f, 70f, 220f, 88f), 6f, 6f, paint)
 
-        // Center viewing window
         paint.color = Color.rgb(10, 12, 16)
         canvas.drawRoundRect(RectF(56f, 106f, 200f, 150f), 14f, 14f, paint)
 
-        // Tape spools + bright hubs
         paint.color = Color.rgb(54, 32, 24)
         canvas.drawCircle(92f, 128f, 22f, paint)
         canvas.drawCircle(164f, 128f, 18f, paint)
@@ -370,7 +907,6 @@ class RetroMediaService : MediaBrowserService() {
         canvas.drawCircle(92f, 128f, 6f, paint)
         canvas.drawCircle(164f, 128f, 6f, paint)
 
-        // Bottom trapezoid bridge
         paint.color = Color.rgb(24, 26, 33)
         canvas.drawRoundRect(RectF(62f, 172f, 194f, 198f), 6f, 6f, paint)
 
@@ -383,10 +919,22 @@ class RetroMediaService : MediaBrowserService() {
         val artwork = getArtworkBitmap(currentAccentColor)
         val durationForMetadata = if (currentIsStream || currentDurationMs <= 0L) -1L else currentDurationMs
 
+        // When synced lyrics are active, display the live lyric line directly on Lock Screen & Notification!
+        val displayedArtist = if (currentLyricLine.isNotEmpty()) {
+            "♪ $currentLyricLine"
+        } else {
+            currentArtist
+        }
+        val displayedAlbum = if (currentLyricLine.isNotEmpty()) {
+            currentArtist.ifEmpty { currentAlbum }
+        } else {
+            currentAlbum
+        }
+
         val metadata = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist)
-            .putString(MediaMetadata.METADATA_KEY_ALBUM, currentAlbum)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, displayedArtist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, displayedAlbum)
             .putLong(MediaMetadata.METADATA_KEY_DURATION, durationForMetadata)
             .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork)
             .putBitmap(MediaMetadata.METADATA_KEY_ART, artwork)
@@ -418,7 +966,7 @@ class RetroMediaService : MediaBrowserService() {
         mediaSession.setPlaybackState(playbackState)
         mediaSession.isActive = true
 
-        val notification = buildMediaNotification(artwork)
+        val notification = buildMediaNotification(artwork, displayedArtist, displayedAlbum)
 
         if (currentPlaying || currentBuffering) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -458,7 +1006,11 @@ class RetroMediaService : MediaBrowserService() {
         notificationManager.cancel(NOTIFICATION_ID)
     }
 
-    private fun buildMediaNotification(artwork: Bitmap): Notification {
+    private fun buildMediaNotification(
+        artwork: Bitmap,
+        contentText: String,
+        subText: String
+    ): Notification {
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         } else {
@@ -503,8 +1055,8 @@ class RetroMediaService : MediaBrowserService() {
             .setSmallIcon(R.drawable.ic_stat_cassette)
             .setLargeIcon(artwork)
             .setContentTitle(currentTitle)
-            .setContentText(currentArtist)
-            .setSubText(currentAlbum)
+            .setContentText(contentText)
+            .setSubText(subText)
             .setContentIntent(contentPendingIntent)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(currentPlaying || currentBuffering)
@@ -614,6 +1166,8 @@ class RetroMediaService : MediaBrowserService() {
 MAIN_ACTIVITY_KT = """package com.fleond.retrotape
 
 import android.Manifest
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -699,12 +1253,17 @@ class MainActivity : FlutterActivity() {
                             putExtra(RetroMediaService.EXTRA_TITLE, call.argument<String>("title") ?: "RetroTape")
                             putExtra(RetroMediaService.EXTRA_ARTIST, call.argument<String>("artist") ?: "")
                             putExtra(RetroMediaService.EXTRA_ALBUM, call.argument<String>("album") ?: "RetroTape")
+                            putExtra(RetroMediaService.EXTRA_LYRIC_LINE, call.argument<String>("lyricLine") ?: "")
                             putExtra(RetroMediaService.EXTRA_PLAYING, call.argument<Boolean>("isPlaying") ?: false)
                             putExtra(RetroMediaService.EXTRA_BUFFERING, call.argument<Boolean>("isBuffering") ?: false)
                             putExtra(RetroMediaService.EXTRA_POSITION_MS, (call.argument<Number>("positionMs")?.toLong()) ?: 0L)
                             putExtra(RetroMediaService.EXTRA_DURATION_MS, (call.argument<Number>("durationMs")?.toLong()) ?: 0L)
                             putExtra(RetroMediaService.EXTRA_IS_STREAM, call.argument<Boolean>("isStream") ?: false)
                             putExtra(RetroMediaService.EXTRA_ACCENT_COLOR, (call.argument<Number>("accentColor")?.toInt()) ?: 0xFFD9AE52.toInt())
+                            putExtra(RetroMediaService.EXTRA_SHELL_COLOR, (call.argument<Number>("shellColor")?.toInt()) ?: 0xFF1A1B20.toInt())
+                            putExtra(RetroMediaService.EXTRA_LABEL_BG_COLOR, (call.argument<Number>("labelBgColor")?.toInt()) ?: 0xFF1E1E22.toInt())
+                            putExtra(RetroMediaService.EXTRA_LABEL_TEXT_COLOR, (call.argument<Number>("labelTextColor")?.toInt()) ?: 0xFFF6E7C1.toInt())
+                            putExtra(RetroMediaService.EXTRA_SKIN_NAME, call.argument<String>("skinName") ?: "Maxell XLII '86")
                         }
                         val isPlaying = call.argument<Boolean>("isPlaying") ?: false
                         val isBuffering = call.argument<Boolean>("isBuffering") ?: false
@@ -726,6 +1285,20 @@ class MainActivity : FlutterActivity() {
                         startService(intent)
                         result.success(true)
                     } catch (_: Exception) {
+                        result.success(false)
+                    }
+                }
+                "requestPinWidget" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        val mgr = AppWidgetManager.getInstance(this)
+                        if (mgr.isRequestPinAppWidgetSupported) {
+                            val provider = ComponentName(this, RetroCassetteWidgetProvider::class.java)
+                            val requested = mgr.requestPinAppWidget(provider, null, null)
+                            result.success(requested)
+                        } else {
+                            result.success(false)
+                        }
+                    } else {
                         result.success(false)
                     }
                 }
@@ -821,6 +1394,18 @@ ANDROID_NATIVE_MEDIA_COMPONENTS = """
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+
+        <receiver
+            android:name=".RetroCassetteWidgetProvider"
+            android:exported="true"
+            android:label="RetroTape Cassette">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/retro_cassette_widget_info" />
+        </receiver>
 """
 
 
@@ -947,7 +1532,7 @@ def configure_android() -> None:
             )
 
         manifest_path.write_text(text, encoding="utf-8")
-        print("Configured AndroidManifest.xml with native RetroMediaService")
+        print("Configured AndroidManifest.xml with RetroMediaService & RetroCassetteWidgetProvider")
 
     xml_dir = Path("android/app/src/main/res/xml")
     xml_dir.mkdir(parents=True, exist_ok=True)
@@ -955,7 +1540,29 @@ def configure_android() -> None:
         AUTOMOTIVE_APP_DESC_XML,
         encoding="utf-8",
     )
-    print("Created automotive_app_desc.xml")
+    (xml_dir / "retro_cassette_widget_info.xml").write_text(
+        WIDGET_INFO_XML,
+        encoding="utf-8",
+    )
+    print("Created automotive_app_desc.xml and retro_cassette_widget_info.xml")
+
+    layout_dir = Path("android/app/src/main/res/layout")
+    layout_dir.mkdir(parents=True, exist_ok=True)
+    (layout_dir / "widget_retro_cassette.xml").write_text(
+        WIDGET_LAYOUT_XML,
+        encoding="utf-8",
+    )
+    print("Created layout/widget_retro_cassette.xml")
+
+    values_dir = Path("android/app/src/main/res/values")
+    values_dir.mkdir(parents=True, exist_ok=True)
+    (values_dir / "retrotape_strings.xml").write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<resources>\n'
+        '    <string name="retrotape_widget_desc">Widget cassette retro para controlar tu música desde la pantalla de inicio</string>\n'
+        '</resources>\n',
+        encoding="utf-8",
+    )
 
     drawable_dir = Path("android/app/src/main/res/drawable")
     drawable_dir.mkdir(parents=True, exist_ok=True)
@@ -968,7 +1575,7 @@ def configure_android() -> None:
     (raw_dir / "keep.xml").write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n'
         '<resources xmlns:tools="http://schemas.android.com/tools"\n'
-        '    tools:keep="@drawable/ic_stat_cassette,@drawable/ic_media_prev,@drawable/ic_media_play,@drawable/ic_media_pause,@drawable/ic_media_next,@drawable/ic_media_stop,@xml/automotive_app_desc" />\n',
+        '    tools:keep="@drawable/ic_stat_cassette,@drawable/ic_media_prev,@drawable/ic_media_play,@drawable/ic_media_pause,@drawable/ic_media_next,@drawable/ic_media_stop,@drawable/widget_btn_bg,@layout/widget_retro_cassette,@xml/retro_cassette_widget_info,@xml/automotive_app_desc" />\n',
         encoding="utf-8",
     )
 
@@ -982,7 +1589,11 @@ def configure_android() -> None:
             RETRO_MEDIA_SERVICE_KT,
             encoding="utf-8",
         )
-        print(f"Configured MainActivity.kt and RetroMediaService.kt in {kt_dir}")
+        (kt_dir / "RetroCassetteWidgetProvider.kt").write_text(
+            RETRO_WIDGET_PROVIDER_KT,
+            encoding="utf-8",
+        )
+        print(f"Configured MainActivity.kt, RetroMediaService.kt and RetroCassetteWidgetProvider.kt in {kt_dir}")
 
     densities = {
         "mipmap-mdpi": 48,

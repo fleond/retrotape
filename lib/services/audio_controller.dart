@@ -34,6 +34,7 @@ class AudioController extends ChangeNotifier {
   final List<StreamSubscription<dynamic>> _subs = [];
   Timer? _burstTimer;
   DateTime _lastMediaSync = DateTime.fromMillisecondsSinceEpoch(0);
+  String _lastSentLyricLine = '';
   bool _requestedNotificationPerm = false;
 
   List<AudioItem> _localTracks = [];
@@ -60,6 +61,7 @@ class AudioController extends ChangeNotifier {
   bool _sfxEnabled = true;
   bool _analogVu = true;
   bool _isDarkMode = true;
+  bool _lockScreenLyrics = true;
   bool _shuffle = false;
   bool _repeatOne = false;
   bool _isEjected = false;
@@ -116,9 +118,23 @@ class AudioController extends ChangeNotifier {
     };
   }
 
+  String _currentActiveLyricLine() {
+    if (!_lockScreenLyrics) return '';
+    final lyrics = _currentLyrics;
+    if (lyrics == null || !lyrics.hasSynced) return '';
+    final idx = lyrics.activeIndexAt(
+      _position,
+      offset: Duration(milliseconds: _lyricsOffsetMs),
+    );
+    if (idx < 0 || idx >= lyrics.syncedLines.length) return '';
+    return lyrics.syncedLines[idx].text.trim();
+  }
+
   Future<void> _syncNativeMedia({bool forceActive = false}) async {
     final item = _currentItem;
     if (item == null) return;
+    final activeLine = _currentActiveLyricLine();
+    _lastSentLyricLine = activeLine;
     final err = await _mediaBridge.updatePlayback(
       item: item,
       isPlaying: forceActive ? true : _isPlaying,
@@ -126,6 +142,11 @@ class AudioController extends ChangeNotifier {
       position: _position,
       duration: _duration,
       accentColorArgb: _currentSkin.labelAccent.toARGB32(),
+      shellColorArgb: _currentSkin.shellPrimary.toARGB32(),
+      labelBgColorArgb: _currentSkin.labelBackground.toARGB32(),
+      labelTextColorArgb: _currentSkin.labelText.toARGB32(),
+      skinName: _currentSkin.name,
+      lyricLine: activeLine,
     );
     if (err != null && _statusMessage == null) {
       _statusMessage = err;
@@ -163,6 +184,8 @@ class AudioController extends ChangeNotifier {
   bool get sfxEnabled => _sfxEnabled;
   bool get analogVu => _analogVu;
   bool get isDarkMode => _isDarkMode;
+  bool get lockScreenLyrics => _lockScreenLyrics;
+  bool get supportsHomeScreenWidget => _mediaBridge.isAndroidSupported;
   bool get shuffle => _shuffle;
   bool get repeatOne => _repeatOne;
   bool get isEjected => _isEjected;
@@ -220,8 +243,12 @@ class AudioController extends ChangeNotifier {
 
       _subs.add(player.stream.position.listen((pos) {
         _position = pos;
+        final activeLine = _currentActiveLyricLine();
+        final lyricChanged = activeLine != _lastSentLyricLine;
         final now = DateTime.now();
-        if (_isPlaying && now.difference(_lastMediaSync).inSeconds >= 2) {
+        if (_isPlaying &&
+            (lyricChanged || now.difference(_lastMediaSync).inSeconds >= 2)) {
+          _lastSentLyricLine = activeLine;
           _lastMediaSync = now;
           _syncNativeMedia();
         }
@@ -266,6 +293,7 @@ class AudioController extends ChangeNotifier {
       _sfx.enabled = _sfxEnabled;
       _analogVu = await _storage.loadAnalogVu();
       _isDarkMode = await _storage.loadDarkMode();
+      _lockScreenLyrics = await _storage.loadLockScreenLyrics();
       _volume = await _storage.loadVolume();
       await _player?.setVolume(_volume);
       if (_currentItem == null && _localTracks.isNotEmpty) {
@@ -488,6 +516,9 @@ class AudioController extends ChangeNotifier {
       _currentLyrics = sidecar;
       _currentLyricsSaved = true;
       _lyricsSaveNote = 'Cargada desde ${sidecar.source}';
+      if (_isPlaying || _transportMode == TapeTransportMode.paused) {
+        _syncNativeMedia();
+      }
       notifyListeners();
       return;
     }
@@ -498,6 +529,9 @@ class AudioController extends ChangeNotifier {
       _currentLyrics = cached;
       _currentLyricsSaved = true;
       _lyricsSaveNote = 'Guardada en memoria de RetroTape';
+      if (_isPlaying || _transportMode == TapeTransportMode.paused) {
+        _syncNativeMedia();
+      }
       notifyListeners();
     }
   }
@@ -540,6 +574,9 @@ class AudioController extends ChangeNotifier {
     _lyricsSearchResults = [];
     _lyricsError = null;
     _lyricsOffsetMs = 0;
+    if (_isPlaying || _transportMode == TapeTransportMode.paused) {
+      await _syncNativeMedia();
+    }
     notifyListeners();
   }
 
@@ -591,11 +628,17 @@ class AudioController extends ChangeNotifier {
 
   void adjustLyricsOffset(int deltaMs) {
     _lyricsOffsetMs = (_lyricsOffsetMs + deltaMs).clamp(-15000, 15000);
+    if (_isPlaying || _transportMode == TapeTransportMode.paused) {
+      _syncNativeMedia();
+    }
     notifyListeners();
   }
 
   void resetLyricsOffset() {
     _lyricsOffsetMs = 0;
+    if (_isPlaying || _transportMode == TapeTransportMode.paused) {
+      _syncNativeMedia();
+    }
     notifyListeners();
   }
 
@@ -608,6 +651,39 @@ class AudioController extends ChangeNotifier {
     _currentLyricsSaved = false;
     _lyricsSaveNote = null;
     _lyricsError = null;
+    _lastSentLyricLine = '';
+    if (_isPlaying || _transportMode == TapeTransportMode.paused) {
+      await _syncNativeMedia();
+    }
+    notifyListeners();
+  }
+
+  Future<void> toggleLockScreenLyrics() async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    _lockScreenLyrics = !_lockScreenLyrics;
+    await _storage.saveLockScreenLyrics(_lockScreenLyrics);
+    if (_isPlaying || _transportMode == TapeTransportMode.paused) {
+      await _syncNativeMedia();
+    }
+    notifyListeners();
+  }
+
+  Future<void> pinHomeScreenWidget() async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    if (!_mediaBridge.isAndroidSupported) {
+      _statusMessage =
+          'El widget de pantalla de inicio cassette está disponible en Android.';
+      notifyListeners();
+      return;
+    }
+    final requested = await _mediaBridge.requestPinWidget();
+    if (requested) {
+      _statusMessage =
+          'Confirma en el aviso del sistema para fijar el widget RetroTape Cassette en tu pantalla de inicio.';
+    } else {
+      _statusMessage =
+          'Mantén pulsada tu pantalla de inicio → Widgets → RetroTape Cassette para añadirlo.';
+    }
     notifyListeners();
   }
 
@@ -630,6 +706,7 @@ class AudioController extends ChangeNotifier {
     }
     _position = Duration.zero;
     _duration = Duration.zero;
+    _lastSentLyricLine = '';
     _transportMode = TapeTransportMode.playing;
     notifyListeners();
     await _syncNativeMedia(forceActive: true);
@@ -718,6 +795,7 @@ class AudioController extends ChangeNotifier {
     _isPlaying = false;
     _isBuffering = false;
     _position = Duration.zero;
+    _lastSentLyricLine = '';
     await _mediaBridge.stopPlayback();
     notifyListeners();
     await _player?.stop();
@@ -836,7 +914,7 @@ class AudioController extends ChangeNotifier {
     await _sfx.play(MechanicalSound.buttonClick);
     _currentSkin = skin;
     await _storage.saveSkinId(skin.id);
-    if (_isPlaying) {
+    if (_isPlaying || _transportMode == TapeTransportMode.paused) {
       await _syncNativeMedia();
     }
     notifyListeners();

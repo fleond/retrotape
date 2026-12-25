@@ -141,4 +141,16 @@ void main() {
     expect(item.folder, 'Master of Puppets');
     expect(item.isStream, isFalse);
   });
+
+  test('AudioController lock-screen lyrics defaults ON and toggles cleanly',
+      () async {
+    final ctrl = AudioController(enableAudioEngine: false);
+    addTearDown(ctrl.dispose);
+
+    expect(ctrl.lockScreenLyrics, isTrue);
+    await ctrl.toggleLockScreenLyrics();
+    expect(ctrl.lockScreenLyrics, isFalse);
+    await ctrl.toggleLockScreenLyrics();
+    expect(ctrl.lockScreenLyrics, isTrue);
+  });
 }

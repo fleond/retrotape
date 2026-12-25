@@ -272,15 +272,88 @@ class _LyricsPanelState extends State<LyricsPanel> {
                     IconButton(
                       tooltip: 'Escribir o pegar letra manualmente',
                       onPressed: _openManualEditor,
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.edit_note_rounded,
-                        color: Color(0xFFD0D6E2),
+                        color: c.textSecondary,
                         size: 22,
                       ),
                       visualDensity: VisualDensity.compact,
                     ),
                   ],
                 ],
+              ),
+            ),
+
+            // Toggle live synced lyrics on Lock Screen, Notification & Home Widget
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: ctrl.toggleLockScreenLyrics,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: ctrl.lockScreenLyrics
+                        ? c.accent.withValues(alpha: c.isDark ? 0.14 : 0.10)
+                        : c.surfaceInput,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: ctrl.lockScreenLyrics
+                          ? c.accent.withValues(alpha: 0.55)
+                          : c.surfaceBorder,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        ctrl.lockScreenLyrics
+                            ? Icons.lock_open_rounded
+                            : Icons.notifications_off_outlined,
+                        size: 16,
+                        color: ctrl.lockScreenLyrics ? c.accent : c.textMuted,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Letras en bloqueo, notificaciones y widget',
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: ctrl.lockScreenLyrics
+                              ? const Color(0xFF143023)
+                              : (c.isDark
+                                  ? const Color(0xFF1D212B)
+                                  : const Color(0xFFDDE3EC)),
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        child: Text(
+                          ctrl.lockScreenLyrics ? 'ON' : 'OFF',
+                          style: TextStyle(
+                            color: ctrl.lockScreenLyrics
+                                ? const Color(0xFF42F59B)
+                                : c.textMuted,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
 

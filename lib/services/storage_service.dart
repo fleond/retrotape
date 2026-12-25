@@ -11,6 +11,7 @@ class StorageService {
   static const _kSfxEnabled = 'retrotape_sfx_enabled_v1';
   static const _kAnalogVu = 'retrotape_analog_vu_v1';
   static const _kDarkMode = 'retrotape_dark_mode_v1';
+  static const _kLockScreenLyrics = 'retrotape_lockscreen_lyrics_v1';
   static const _kVolume = 'retrotape_volume_v1';
 
   Future<List<AudioItem>> loadLocalTracks() async {
@@ -139,6 +140,16 @@ class StorageService {
   Future<void> saveDarkMode(bool darkMode) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kDarkMode, darkMode);
+  }
+
+  Future<bool> loadLockScreenLyrics() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kLockScreenLyrics) ?? true;
+  }
+
+  Future<void> saveLockScreenLyrics(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kLockScreenLyrics, enabled);
   }
 
   Future<double> loadVolume() async {

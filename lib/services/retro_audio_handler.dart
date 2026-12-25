@@ -68,7 +68,11 @@ class NativeMediaBridge {
     return null;
   }
 
-  /// Syncs playback metadata & state to the native Android MediaSession & Notification.
+  /// Whether native Android media/widget features are active on this platform.
+  bool get isAndroidSupported => _enabled;
+
+  /// Syncs playback metadata, live lyric line, cassette skin & state to the
+  /// native Android MediaSession, Lock Screen Notification & Home Screen Widget.
   Future<String?> updatePlayback({
     required AudioItem item,
     required bool isPlaying,
@@ -76,6 +80,11 @@ class NativeMediaBridge {
     required Duration position,
     required Duration duration,
     required int accentColorArgb,
+    required int shellColorArgb,
+    required int labelBgColorArgb,
+    required int labelTextColorArgb,
+    required String skinName,
+    String lyricLine = '',
   }) async {
     if (!_enabled) return null;
     if (!isPlaying && !isBuffering && !_hasStartedSession) {
@@ -92,16 +101,32 @@ class NativeMediaBridge {
         'album': item.isStream
             ? 'RetroTape Radio'
             : (item.folder.isEmpty ? 'RetroTape' : item.folder),
+        'lyricLine': lyricLine,
         'isPlaying': isPlaying,
         'isBuffering': isBuffering,
         'positionMs': position.inMilliseconds,
         'durationMs': duration.inMilliseconds,
         'isStream': item.isStream,
         'accentColor': accentColorArgb,
+        'shellColor': shellColorArgb,
+        'labelBgColor': labelBgColorArgb,
+        'labelTextColor': labelTextColorArgb,
+        'skinName': skinName,
       });
       return null;
     } catch (e) {
       return 'MediaService: $e';
+    }
+  }
+
+  /// Requests Android 8+ launcher to pin the Retro Cassette home screen widget.
+  Future<bool> requestPinWidget() async {
+    if (!_enabled) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>('requestPinWidget');
+      return ok ?? false;
+    } catch (_) {
+      return false;
     }
   }
 

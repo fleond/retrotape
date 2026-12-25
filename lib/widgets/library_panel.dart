@@ -623,84 +623,118 @@ class _LibraryPanelState extends State<LibraryPanel>
 
   Widget _buildSkinsTab(AudioController ctrl) {
     final c = RetroThemeColors.of(ctrl.isDarkMode);
-    return GridView.builder(
-      padding: const EdgeInsets.all(12),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        crossAxisSpacing: 10,
-        mainAxisSpacing: 10,
-        childAspectRatio: 1.05,
-      ),
-      itemCount: CassetteSkin.presets.length,
-      itemBuilder: (context, idx) {
-        final skin = CassetteSkin.presets[idx];
-        final selected = ctrl.currentSkin.id == skin.id;
-        return GestureDetector(
-          onTap: () async {
-            await ctrl.selectSkin(skin);
-            widget.onItemSelected?.call();
-          },
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: selected
-                  ? c.accent.withValues(alpha: c.isDark ? 0.14 : 0.10)
-                  : c.surfaceInput,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: selected ? skin.labelAccent : c.surfaceBorder,
-                width: selected ? 2.0 : 1.0,
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+          child: SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: c.accent,
+                foregroundColor:
+                    c.isDark ? const Color(0xFF141519) : Colors.white,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(11),
+                ),
+              ),
+              onPressed: ctrl.pinHomeScreenWidget,
+              icon: const Icon(Icons.widgets_rounded, size: 18),
+              label: const Text(
+                'Añadir widget cassette a la pantalla de inicio',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
               ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Center(
-                    child: AspectRatio(
-                      aspectRatio: 1.58,
-                      child: CustomPaint(
-                        painter: CassettePainter(
-                          skin: skin,
-                          title: skin.name,
-                          subtitle: skin.typeBadge,
-                          isSideB: false,
-                          isStream: false,
-                          progress: 0.35,
-                          leftReelAngle: 0.4,
-                          rightReelAngle: 1.1,
-                          isPlaying: selected,
-                        ),
-                      ),
+          ),
+        ),
+        Expanded(
+          child: GridView.builder(
+            padding: const EdgeInsets.all(12),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+              childAspectRatio: 1.05,
+            ),
+            itemCount: CassetteSkin.presets.length,
+            itemBuilder: (context, idx) {
+              final skin = CassetteSkin.presets[idx];
+              final selected = ctrl.currentSkin.id == skin.id;
+              return GestureDetector(
+                onTap: () async {
+                  await ctrl.selectSkin(skin);
+                  widget.onItemSelected?.call();
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? c.accent.withValues(alpha: c.isDark ? 0.14 : 0.10)
+                        : c.surfaceInput,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: selected ? skin.labelAccent : c.surfaceBorder,
+                      width: selected ? 2.0 : 1.0,
                     ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  skin.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: c.textPrimary,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 12,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Center(
+                          child: AspectRatio(
+                            aspectRatio: 1.58,
+                            child: CustomPaint(
+                              painter: CassettePainter(
+                                skin: skin,
+                                title: skin.name,
+                                subtitle: skin.typeBadge,
+                                isSideB: false,
+                                isStream: false,
+                                progress: 0.35,
+                                leftReelAngle: 0.4,
+                                rightReelAngle: 1.1,
+                                isPlaying: selected,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        skin.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12,
+                        ),
+                      ),
+                      Text(
+                        skin.subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: c.textMuted,
+                          fontSize: 10.5,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                Text(
-                  skin.subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: c.textMuted,
-                    fontSize: 10.5,
-                  ),
-                ),
-              ],
-            ),
+              );
+            },
           ),
-        );
-      },
+        ),
+      ],
     );
   }
 }
