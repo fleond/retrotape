@@ -24,7 +24,7 @@ Future<void> main() async {
           androidNotificationIcon: 'drawable/ic_stat_cassette',
           androidNotificationOngoing: true,
           androidStopForegroundOnPause: true,
-          androidNotificationClickOpensApp: true,
+          androidNotificationClickStartsActivity: true,
           androidShowNotificationBadge: true,
         ),
       );
