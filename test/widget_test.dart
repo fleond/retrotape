@@ -1,4 +1,3 @@
-import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:retrotape/main.dart';
@@ -9,7 +8,6 @@ import 'package:retrotape/screens/walkman_screen.dart';
 import 'package:retrotape/services/audio_controller.dart';
 import 'package:retrotape/services/library_scanner.dart';
 import 'package:retrotape/services/lyrics_service.dart';
-import 'package:retrotape/services/retro_audio_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -70,19 +68,6 @@ void main() {
     expect(rock.length, greaterThanOrEqualTo(5));
   });
 
-  test('Android Auto handler exposes browsable library and Rock/Metal folders',
-      () async {
-    final handler = RetroTapeAudioHandler();
-    final rootItems = await handler.getChildren(AudioService.browsableRootId);
-    expect(rootItems.length, 4);
-    expect(rootItems.map((m) => m.title), contains('Radios Metal'));
-    expect(rootItems.map((m) => m.title), contains('Radios Rock'));
-
-    final metalItems = await handler.getChildren('retrotape_folder_metal');
-    expect(metalItems.length, greaterThanOrEqualTo(5));
-    expect(metalItems.every((m) => m.playable == true), isTrue);
-  });
-
   test('LyricsService saves and reloads cached lyrics for songs', () async {
     final service = LyricsService();
     const track = AudioItem(
@@ -95,7 +80,8 @@ void main() {
     const lyrics = LyricsData(
       trackName: 'Holy Diver',
       artistName: 'Dio',
-      rawSyncedLyrics: '[00:15.00] Holy diver\n[00:18.50] You\'ve been down too long',
+      rawSyncedLyrics:
+          '[00:15.00] Holy diver\n[00:18.50] You\'ve been down too long',
       syncedLines: [],
       source: 'LRCLIB',
     );

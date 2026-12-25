@@ -27,7 +27,7 @@ class AudioController extends ChangeNotifier {
   final LibraryScanner _scanner;
   final PermissionService _permissions;
   final LyricsService _lyricsService;
-  final RetroTapeAudioHandler? _audioHandler;
+  final NativeMediaBridge _mediaBridge;
   final bool _enableAudioEngine;
   Player? _player;
 
@@ -77,36 +77,34 @@ class AudioController extends ChangeNotifier {
     LibraryScanner? scanner,
     PermissionService? permissions,
     LyricsService? lyricsService,
-    RetroTapeAudioHandler? audioHandler,
+    NativeMediaBridge? mediaBridge,
     bool enableAudioEngine = true,
     String? initialStatusMessage,
   })  : _storage = storage ?? StorageService(),
         _scanner = scanner ?? LibraryScanner(),
         _permissions = permissions ?? PermissionService(),
         _lyricsService = lyricsService ?? LyricsService(),
-        _audioHandler = audioHandler,
+        _mediaBridge =
+            mediaBridge ?? NativeMediaBridge(enableNative: enableAudioEngine),
         _enableAudioEngine = enableAudioEngine,
         _statusMessage = initialStatusMessage,
         _sfx = sfx ?? SfxService(enableAudioEngine: enableAudioEngine) {
-    _bindAudioHandler();
+    _bindMediaBridge();
     if (_enableAudioEngine) {
       _initPlayer();
     }
     _hydrate();
   }
 
-  void _bindAudioHandler() {
-    final handler = _audioHandler;
-    if (handler == null) return;
-    handler.onPlayRequested = playOrResume;
-    handler.onPauseRequested = pause;
-    handler.onStopRequested = () => stop(playSfx: false);
-    handler.onSkipNextRequested = nextTrack;
-    handler.onSkipPrevRequested = previousTrack;
-    handler.onSeekRequested = seek;
-    handler.getLocalTracks = () => _localTracks;
-    handler.getRadioStations = () => _radioStations;
-    handler.onPlayMediaIdRequested = (mediaId) async {
+  void _bindMediaBridge() {
+    _mediaBridge.onPlay = playOrResume;
+    _mediaBridge.onPause = pause;
+    _mediaBridge.onTogglePlayPause = togglePlayPause;
+    _mediaBridge.onStop = () => stop(playSfx: false);
+    _mediaBridge.onNext = nextTrack;
+    _mediaBridge.onPrev = previousTrack;
+    _mediaBridge.onSeek = seek;
+    _mediaBridge.onPlayMediaId = (mediaId) async {
       final all = [..._localTracks, ..._radioStations];
       for (final item in all) {
         if (item.id == mediaId) {
@@ -117,13 +115,27 @@ class AudioController extends ChangeNotifier {
     };
   }
 
-  void _syncAndroidAuto() {
-    _audioHandler?.syncNowPlaying(
-      item: _currentItem,
-      isPlaying: _isPlaying,
+  Future<void> _syncNativeMedia({bool forceActive = false}) async {
+    final item = _currentItem;
+    if (item == null) return;
+    final err = await _mediaBridge.updatePlayback(
+      item: item,
+      isPlaying: forceActive ? true : _isPlaying,
       isBuffering: _isBuffering,
       position: _position,
       duration: _duration,
+      accentColorArgb: _currentSkin.labelAccent.toARGB32(),
+    );
+    if (err != null && _statusMessage == null) {
+      _statusMessage = err;
+      notifyListeners();
+    }
+  }
+
+  void _syncNativeCatalog() {
+    _mediaBridge.syncCatalog(
+      localTracks: _localTracks,
+      radioStations: _radioStations,
     );
   }
 
@@ -194,13 +206,13 @@ class AudioController extends ChangeNotifier {
         } else if (_transportMode == TapeTransportMode.playing) {
           _transportMode = TapeTransportMode.paused;
         }
-        _syncAndroidAuto();
+        _syncNativeMedia();
         notifyListeners();
       }));
 
       _subs.add(player.stream.buffering.listen((buffering) {
         _isBuffering = buffering;
-        _syncAndroidAuto();
+        _syncNativeMedia();
         notifyListeners();
       }));
 
@@ -209,14 +221,14 @@ class AudioController extends ChangeNotifier {
         final now = DateTime.now();
         if (_isPlaying && now.difference(_lastMediaSync).inSeconds >= 2) {
           _lastMediaSync = now;
-          _syncAndroidAuto();
+          _syncNativeMedia();
         }
         notifyListeners();
       }));
 
       _subs.add(player.stream.duration.listen((dur) {
         _duration = dur;
-        _syncAndroidAuto();
+        _syncNativeMedia();
         notifyListeners();
       }));
 
@@ -261,7 +273,7 @@ class AudioController extends ChangeNotifier {
       if (_currentItem != null) {
         _loadOfflineLyricsFor(_currentItem!);
       }
-      _syncAndroidAuto();
+      _syncNativeCatalog();
       notifyListeners();
     } catch (_) {}
   }
@@ -334,6 +346,7 @@ class AudioController extends ChangeNotifier {
 
       _localTracks = [...result.tracks, ...manualExtras];
       await _storage.saveLocalTracks(_localTracks);
+      _syncNativeCatalog();
 
       final hasAllFiles = await _permissions.hasAllFilesAccess();
       _needsAndroidFolderPermission = _permissions.isAndroid &&
@@ -388,6 +401,7 @@ class AudioController extends ChangeNotifier {
       if (added.isNotEmpty) {
         _localTracks = [..._localTracks, ...added];
         await _storage.saveLocalTracks(_localTracks);
+        _syncNativeCatalog();
         _statusMessage = '${added.length} pista(s) añadidas a la biblioteca';
         if (_currentItem == null || _currentItem!.isStream) {
           await playItem(added.first, playSfx: true);
@@ -436,6 +450,7 @@ class AudioController extends ChangeNotifier {
     );
     _radioStations = [station, ..._radioStations];
     await _storage.saveRadioStations(_radioStations);
+    _syncNativeCatalog();
     _statusMessage = 'Emisora "${station.title}" guardada';
     await playItem(station, playSfx: true);
   }
@@ -613,8 +628,8 @@ class AudioController extends ChangeNotifier {
     _position = Duration.zero;
     _duration = Duration.zero;
     _transportMode = TapeTransportMode.playing;
-    _syncAndroidAuto();
     notifyListeners();
+    await _syncNativeMedia(forceActive: true);
 
     _loadOfflineLyricsFor(item);
 
@@ -630,12 +645,12 @@ class AudioController extends ChangeNotifier {
         _statusMessage = 'Error al abrir audio: $e';
         _transportMode = TapeTransportMode.stopped;
         _isPlaying = false;
-        _syncAndroidAuto();
+        await _mediaBridge.stopPlayback();
         notifyListeners();
       }
     } else {
       _isPlaying = true;
-      _syncAndroidAuto();
+      await _syncNativeMedia(forceActive: true);
       notifyListeners();
     }
   }
@@ -664,7 +679,7 @@ class AudioController extends ChangeNotifier {
     } else {
       _transportMode = TapeTransportMode.playing;
       _isPlaying = true;
-      _syncAndroidAuto();
+      await _syncNativeMedia(forceActive: true);
       notifyListeners();
       await _player?.play();
     }
@@ -678,7 +693,7 @@ class AudioController extends ChangeNotifier {
     await _sfx.play(MechanicalSound.buttonClick);
     _transportMode = TapeTransportMode.paused;
     _isPlaying = false;
-    _syncAndroidAuto();
+    await _syncNativeMedia();
     notifyListeners();
     await _player?.pause();
   }
@@ -700,7 +715,7 @@ class AudioController extends ChangeNotifier {
     _isPlaying = false;
     _isBuffering = false;
     _position = Duration.zero;
-    _syncAndroidAuto();
+    await _mediaBridge.stopPlayback();
     notifyListeners();
     await _player?.stop();
   }
@@ -714,7 +729,7 @@ class AudioController extends ChangeNotifier {
       ),
     );
     _position = clamped;
-    _syncAndroidAuto();
+    await _syncNativeMedia();
     notifyListeners();
     await _player?.seek(clamped);
   }
@@ -801,7 +816,7 @@ class AudioController extends ChangeNotifier {
     if (_isEjected && _isPlaying) {
       _isPlaying = false;
       _transportMode = TapeTransportMode.paused;
-      _syncAndroidAuto();
+      await _syncNativeMedia();
       await _player?.pause();
     }
     notifyListeners();
@@ -818,6 +833,9 @@ class AudioController extends ChangeNotifier {
     await _sfx.play(MechanicalSound.buttonClick);
     _currentSkin = skin;
     await _storage.saveSkinId(skin.id);
+    if (_isPlaying) {
+      await _syncNativeMedia();
+    }
     notifyListeners();
   }
 
@@ -880,6 +898,7 @@ class AudioController extends ChangeNotifier {
     for (final sub in _subs) {
       sub.cancel();
     }
+    _mediaBridge.dispose();
     _player?.dispose();
     _sfx.dispose();
     super.dispose();

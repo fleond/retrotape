@@ -105,10 +105,11 @@ jobs:
           "$APKSIGNER" verify --print-certs dist/RetroTape-android-universal.apk | grep -q "CN=RetroTape"
           echo "Verified: both APKs are signed with persistent RetroTape release certificate."
           if [ -n "$AAPT2" ]; then
-            echo "=== Verifying ic_stat_cassette & AudioService inside arm64-v8a APK ==="
+            echo "=== Verifying native RetroMediaService & vector icons inside arm64-v8a APK ==="
             "$AAPT2" dump resources dist/RetroTape-android-arm64-v8a.apk | grep -q "drawable/ic_stat_cassette"
-            echo "OK: drawable/ic_stat_cassette is present inside release APK!"
-            "$AAPT2" dump xmltree dist/RetroTape-android-arm64-v8a.apk --file AndroidManifest.xml | grep -E "AudioService|MediaBrowserService|FOREGROUND_SERVICE_MEDIA_PLAYBACK|POST_NOTIFICATIONS|automotive_app_desc"
+            "$AAPT2" dump resources dist/RetroTape-android-arm64-v8a.apk | grep -q "drawable/ic_media_play"
+            echo "OK: all monochrome notification icons are present inside release APK!"
+            "$AAPT2" dump xmltree dist/RetroTape-android-arm64-v8a.apk --file AndroidManifest.xml | grep -E "RetroMediaService|MediaBrowserService|FOREGROUND_SERVICE_MEDIA_PLAYBACK|POST_NOTIFICATIONS|automotive_app_desc"
           fi
 
       - name: Clean temporary keystore files
@@ -224,10 +225,11 @@ jobs:
           - **Windows x64 (portátil):** `RetroTape-windows-x64.zip` *(descomprimir y ejecutar `retrotape.exe`)*
           - **Linux x64 (portátil):** `RetroTape-linux-x64.tar.gz` *(requiere `libmpv` instalado)*
 
-          ### Novedades en esta versión
-          - **Corrección definitiva de controles en notificaciones, Isla Dinámica y pantalla bloqueada (Android 13–16):** protegido `drawable/ic_stat_cassette` contra el recorte de recursos de R8 en builds release (`res/raw/keep.xml` + referencia estática + verificación automática con `aapt2`), nuevo canal limpio `com.fleond.retrotape.playback.v2` y controles compactos contiguos (`Anterior`, `Play/Pausa`, `Siguiente`).
+          ### Novedades en esta versión (`v1.3.0`)
+          - **Nuevo motor nativo de notificaciones, Isla Dinámica y pantalla bloqueada (`RetroMediaService.kt`):** reemplaza `audio_service` por una implementación 100% nativa en Kotlin con `android.media.session.MediaSession`, `Notification.MediaStyle` (`VISIBILITY_PUBLIC`), servicio en primer plano `FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK`, carátula Bitmap dinámica con el color del cassette activo y controles reales (`|<<`, `▶/❚❚`, `>>|`, `■`) en barra de notificaciones, isla/cápsula dinámica, pantalla bloqueada, audífonos Bluetooth y Android Auto (`MediaBrowserService` nativo).
           - **Modo Walkman WM-EX610** en aluminio azul cobalto metálico con lateral plateado, ventana de carretes cromados y botones físicos inferiores.
-          - **Actualización directa sobre `v1.1.1` / `v1.2.x`:** firmado con tu certificado oficial `CN=RetroTape` sin perder datos.
+          - **11 skins clásicos (serie Maxell 1986)**, biblioteca recursiva, 10 emisoras Rock/Metal y letras sincronizadas guardables.
+          - **Actualización directa** sobre `v1.1.1` / `v1.2.x` con firma oficial `CN=RetroTape`.
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then

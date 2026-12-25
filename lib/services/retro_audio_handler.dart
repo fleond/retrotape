@@ -1,220 +1,148 @@
-import 'package:audio_service/audio_service.dart';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import '../models/audio_item.dart';
-import 'storage_service.dart';
 
-class RetroTapeAudioHandler extends BaseAudioHandler
-    with QueueHandler, SeekHandler {
-  static const _folderLibrary = 'retrotape_folder_library';
-  static const _folderMetal = 'retrotape_folder_metal';
-  static const _folderRock = 'retrotape_folder_rock';
-  static const _folderAllRadios = 'retrotape_folder_radios';
+/// Direct bridge to the native Android `RetroMediaService` (MediaSession +
+/// Notification.MediaStyle + Lock Screen + Dynamic Island + Android Auto).
+/// No-op on Windows, Linux, and widget tests.
+class NativeMediaBridge {
+  static const _channel = MethodChannel('com.fleond.retrotape/media');
 
-  Future<void> Function()? onPlayRequested;
-  Future<void> Function()? onPauseRequested;
-  Future<void> Function()? onStopRequested;
-  Future<void> Function()? onSkipNextRequested;
-  Future<void> Function()? onSkipPrevRequested;
-  Future<void> Function(Duration)? onSeekRequested;
-  Future<void> Function(String mediaId)? onPlayMediaIdRequested;
-  List<AudioItem> Function()? getLocalTracks;
-  List<AudioItem> Function()? getRadioStations;
+  final bool _enabled;
+  bool _hasStartedSession = false;
 
-  final StorageService _fallbackStorage = StorageService();
+  Future<void> Function()? onPlay;
+  Future<void> Function()? onPause;
+  Future<void> Function()? onTogglePlayPause;
+  Future<void> Function()? onStop;
+  Future<void> Function()? onNext;
+  Future<void> Function()? onPrev;
+  Future<void> Function(Duration)? onSeek;
+  Future<void> Function(String mediaId)? onPlayMediaId;
 
-  RetroTapeAudioHandler() {
-    playbackState.add(
-      PlaybackState(
-        controls: [
-          MediaControl.skipToPrevious,
-          MediaControl.play,
-          MediaControl.skipToNext,
-          MediaControl.stop,
-        ],
-        systemActions: const {
-          MediaAction.seek,
-          MediaAction.play,
-          MediaAction.pause,
-          MediaAction.playPause,
-          MediaAction.stop,
-          MediaAction.skipToNext,
-          MediaAction.skipToPrevious,
-        },
-        androidCompactActionIndices: const [0, 1, 2],
-        processingState: AudioProcessingState.idle,
-        playing: false,
-      ),
-    );
+  NativeMediaBridge({bool enableNative = true})
+      : _enabled = enableNative && !kIsWeb && Platform.isAndroid {
+    if (_enabled) {
+      _channel.setMethodCallHandler(_handleNativeCall);
+    }
   }
 
-  void syncNowPlaying({
-    required AudioItem? item,
+  Future<dynamic> _handleNativeCall(MethodCall call) async {
+    if (call.method != 'onMediaAction') return null;
+    final args = call.arguments;
+    if (args is! Map) return null;
+    final action = args['action'] as String?;
+    switch (action) {
+      case 'play':
+        await onPlay?.call();
+        break;
+      case 'pause':
+        await onPause?.call();
+        break;
+      case 'togglePlayPause':
+        await onTogglePlayPause?.call();
+        break;
+      case 'stop':
+        await onStop?.call();
+        break;
+      case 'next':
+        await onNext?.call();
+        break;
+      case 'prev':
+        await onPrev?.call();
+        break;
+      case 'seek':
+        final ms = (args['seekMs'] as num?)?.toInt();
+        if (ms != null) {
+          await onSeek?.call(Duration(milliseconds: ms));
+        }
+        break;
+      case 'playMediaId':
+        final mediaId = args['mediaId'] as String?;
+        if (mediaId != null && mediaId.isNotEmpty) {
+          await onPlayMediaId?.call(mediaId);
+        }
+        break;
+    }
+    return null;
+  }
+
+  /// Syncs playback metadata & state to the native Android MediaSession & Notification.
+  Future<String?> updatePlayback({
+    required AudioItem item,
     required bool isPlaying,
     required bool isBuffering,
     required Duration position,
     required Duration duration,
-  }) {
-    if (item != null) {
-      final current = MediaItem(
-        id: item.id,
-        title: item.title,
-        artist: item.artist.isNotEmpty
+    required int accentColorArgb,
+  }) async {
+    if (!_enabled) return null;
+    if (!isPlaying && !isBuffering && !_hasStartedSession) {
+      return null;
+    }
+    _hasStartedSession = true;
+
+    try {
+      await _channel.invokeMethod<bool>('updatePlayback', {
+        'title': item.title,
+        'artist': item.artist.isNotEmpty
             ? item.artist
             : (item.isStream ? 'Radio ${item.genre}' : item.folder),
-        album: item.isStream
+        'album': item.isStream
             ? 'RetroTape Radio'
             : (item.folder.isEmpty ? 'RetroTape' : item.folder),
-        duration: item.isStream
-            ? null
-            : (duration > Duration.zero ? duration : null),
-        playable: true,
-      );
-      mediaItem.add(current);
-      queue.add([current]);
+        'isPlaying': isPlaying,
+        'isBuffering': isBuffering,
+        'positionMs': position.inMilliseconds,
+        'durationMs': duration.inMilliseconds,
+        'isStream': item.isStream,
+        'accentColor': accentColorArgb,
+      });
+      return null;
+    } catch (e) {
+      return 'MediaService: $e';
     }
-
-    final procState = isBuffering
-        ? AudioProcessingState.buffering
-        : (item == null
-            ? AudioProcessingState.idle
-            : AudioProcessingState.ready);
-
-    playbackState.add(
-      playbackState.value.copyWith(
-        controls: [
-          MediaControl.skipToPrevious,
-          if (isPlaying) MediaControl.pause else MediaControl.play,
-          MediaControl.skipToNext,
-          MediaControl.stop,
-        ],
-        systemActions: const {
-          MediaAction.seek,
-          MediaAction.play,
-          MediaAction.pause,
-          MediaAction.playPause,
-          MediaAction.stop,
-          MediaAction.skipToNext,
-          MediaAction.skipToPrevious,
-        },
-        androidCompactActionIndices: const [0, 1, 2],
-        processingState: procState,
-        playing: isPlaying,
-        queueIndex: item != null ? 0 : null,
-        updatePosition: position,
-        bufferedPosition: position,
-        speed: isPlaying ? 1.0 : 0.0,
-      ),
-    );
   }
 
-  @override
-  Future<void> play() async {
-    await onPlayRequested?.call();
+  /// Stops and removes the native Android foreground notification & MediaSession.
+  Future<void> stopPlayback() async {
+    if (!_enabled || !_hasStartedSession) return;
+    _hasStartedSession = false;
+    try {
+      await _channel.invokeMethod<bool>('stopPlayback');
+    } catch (_) {}
   }
 
-  @override
-  Future<void> pause() async {
-    await onPauseRequested?.call();
-  }
-
-  @override
-  Future<void> stop() async {
-    await onStopRequested?.call();
-    await super.stop();
-  }
-
-  @override
-  Future<void> skipToNext() async {
-    await onSkipNextRequested?.call();
-  }
-
-  @override
-  Future<void> skipToPrevious() async {
-    await onSkipPrevRequested?.call();
-  }
-
-  @override
-  Future<void> seek(Duration position) async {
-    await onSeekRequested?.call(position);
-  }
-
-  @override
-  Future<void> playFromMediaId(
-    String mediaId, [
-    Map<String, dynamic>? extras,
-  ]) async {
-    await onPlayMediaIdRequested?.call(mediaId);
-  }
-
-  @override
-  Future<List<MediaItem>> getChildren(
-    String parentMediaId, [
-    Map<String, dynamic>? options,
-  ]) async {
-    if (parentMediaId == AudioService.browsableRootId ||
-        parentMediaId == AudioService.recentRootId) {
-      return const [
-        MediaItem(
-          id: _folderLibrary,
-          title: 'Biblioteca Local',
-          playable: false,
-        ),
-        MediaItem(
-          id: _folderMetal,
-          title: 'Radios Metal',
-          playable: false,
-        ),
-        MediaItem(
-          id: _folderRock,
-          title: 'Radios Rock',
-          playable: false,
-        ),
-        MediaItem(
-          id: _folderAllRadios,
-          title: 'Todas las Emisoras',
-          playable: false,
-        ),
-      ];
-    }
-
-    if (parentMediaId == _folderLibrary) {
-      final tracks =
-          getLocalTracks?.call() ?? await _fallbackStorage.loadLocalTracks();
-      return tracks.take(150).map(_toMediaItem).toList();
-    }
-
-    final stations =
-        getRadioStations?.call() ?? await _fallbackStorage.loadRadioStations();
-
-    if (parentMediaId == _folderMetal) {
-      return stations
-          .where((s) => s.genre.toLowerCase() == 'metal')
-          .map(_toMediaItem)
+  /// Shares the library & radio list with `RetroMediaService` for Android Auto browsing.
+  Future<void> syncCatalog({
+    required List<AudioItem> localTracks,
+    required List<AudioItem> radioStations,
+  }) async {
+    if (!_enabled) return;
+    try {
+      List<Map<String, dynamic>> serialize(List<AudioItem> list) => list
+          .take(200)
+          .map((item) => {
+                'id': item.id,
+                'title': item.title,
+                'artist': item.artist,
+                'album': item.isStream ? item.subtitle : item.folder,
+                'genre': item.genre,
+                'isStream': item.isStream,
+              })
           .toList();
-    }
 
-    if (parentMediaId == _folderRock) {
-      return stations
-          .where((s) => s.genre.toLowerCase() == 'rock')
-          .map(_toMediaItem)
-          .toList();
-    }
-
-    if (parentMediaId == _folderAllRadios) {
-      return stations.map(_toMediaItem).toList();
-    }
-
-    return const [];
+      await _channel.invokeMethod<bool>('syncCatalog', {
+        'localTracks': serialize(localTracks),
+        'radioStations': serialize(radioStations),
+      });
+    } catch (_) {}
   }
 
-  MediaItem _toMediaItem(AudioItem item) {
-    return MediaItem(
-      id: item.id,
-      title: item.title,
-      artist: item.artist.isNotEmpty
-          ? item.artist
-          : (item.isStream ? item.subtitle : item.folder),
-      album: item.isStream ? 'Radio ${item.genre}' : item.folder,
-      playable: true,
-    );
+  void dispose() {
+    if (_enabled) {
+      _channel.setMethodCallHandler(null);
+    }
   }
 }

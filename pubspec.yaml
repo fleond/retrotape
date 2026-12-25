@@ -1,7 +1,7 @@
 name: retrotape
-description: Reproductor de música retro con cassettes clásicos Maxell/TDK/Sony/BASF, modo Walkman, Android Auto, biblioteca recursiva, letras sincronizadas y emisoras Rock/Metal.
+description: Reproductor de música retro con cassettes clásicos Maxell/TDK/Sony/BASF, modo Walkman WM-EX610, controles nativos en pantalla bloqueada/notificaciones/Android Auto, biblioteca recursiva y letras sincronizadas.
 publish_to: 'none'
-version: 1.2.2+6
+version: 1.3.0+7
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -12,7 +12,6 @@ dependencies:
   cupertino_icons: ^1.0.8
   media_kit: ^1.1.11
   media_kit_libs_audio: ^1.0.7
-  audio_service: ^0.18.18
   file_picker: ^10.1.9
   shared_preferences: ^2.3.5
 
