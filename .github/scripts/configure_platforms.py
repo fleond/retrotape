@@ -175,6 +175,84 @@ class MainActivity : FlutterActivity() {
 """
 
 
+def configure_android_gradle_signing() -> None:
+    """Patches android/app/build.gradle.kts (or build.gradle) to sign releases using android/key.properties."""
+    kts_path = Path("android/app/build.gradle.kts")
+    if kts_path.exists():
+        text = kts_path.read_text(encoding="utf-8")
+        if "keystorePropertiesFile" not in text:
+            header = (
+                "import java.util.Properties\n"
+                "import java.io.FileInputStream\n\n"
+            )
+            props_loader = (
+                "val keystoreProperties = Properties()\n"
+                'val keystorePropertiesFile = rootProject.file("key.properties")\n'
+                "if (keystorePropertiesFile.exists()) {\n"
+                "    keystoreProperties.load(FileInputStream(keystorePropertiesFile))\n"
+                "}\n\n"
+            )
+            text = header + text
+            text = text.replace("android {", props_loader + "android {", 1)
+
+            signing_block = """    signingConfigs {
+        create("release") {
+            if (keystorePropertiesFile.exists()) {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+            }
+        }
+    }
+
+    buildTypes {"""
+            text = text.replace("    buildTypes {", signing_block, 1)
+            text = text.replace(
+                'signingConfig = signingConfigs.getByName("debug")',
+                'signingConfig = if (keystorePropertiesFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")',
+            )
+            kts_path.write_text(text, encoding="utf-8")
+            print("Configured persistent release signing in android/app/build.gradle.kts")
+        return
+
+    groovy_path = Path("android/app/build.gradle")
+    if groovy_path.exists():
+        text = groovy_path.read_text(encoding="utf-8")
+        if "keystorePropertiesFile" not in text:
+            props_loader = (
+                "def keystoreProperties = new Properties()\n"
+                "def keystorePropertiesFile = rootProject.file('key.properties')\n"
+                "if (keystorePropertiesFile.exists()) {\n"
+                "    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))\n"
+                "}\n\n"
+            )
+            text = text.replace("android {", props_loader + "android {", 1)
+            signing_block = """    signingConfigs {
+        release {
+            if (keystorePropertiesFile.exists()) {
+                keyAlias keystoreProperties['keyAlias']
+                keyPassword keystoreProperties['keyPassword']
+                storeFile file(keystoreProperties['storeFile'])
+                storePassword keystoreProperties['storePassword']
+            }
+        }
+    }
+
+    buildTypes {"""
+            text = text.replace("    buildTypes {", signing_block, 1)
+            text = text.replace(
+                "signingConfig = signingConfigs.debug",
+                "signingConfig = keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug",
+            )
+            text = text.replace(
+                "signingConfig signingConfigs.debug",
+                "signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug",
+            )
+            groovy_path.write_text(text, encoding="utf-8")
+            print("Configured persistent release signing in android/app/build.gradle")
+
+
 def configure_android() -> None:
     manifest_path = Path("android/app/src/main/AndroidManifest.xml")
     if manifest_path.exists():
@@ -211,13 +289,13 @@ def configure_android() -> None:
         manifest_path.write_text(text, encoding="utf-8")
         print("Configured AndroidManifest.xml")
 
-    # Configure MainActivity.kt with native storage/audio permission channel
+    configure_android_gradle_signing()
+
     kt_candidates = list(Path("android/app/src/main/kotlin").rglob("MainActivity.kt"))
     if kt_candidates:
         kt_candidates[0].write_text(MAIN_ACTIVITY_KT, encoding="utf-8")
         print(f"Configured {kt_candidates[0]} with native permission channel")
 
-    # Generate crisp launcher icons for all densities
     densities = {
         "mipmap-mdpi": 48,
         "mipmap-hdpi": 72,

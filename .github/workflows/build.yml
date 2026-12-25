@@ -54,6 +54,29 @@ jobs:
           git checkout -- pubspec.yaml lib/ test/ analysis_options.yaml README.md
           python3 .github/scripts/configure_platforms.py
 
+      - name: Configure persistent release keystore from GitHub Secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "ERROR: ANDROID_KEYSTORE_BASE64 secret is missing!"
+            exit 1
+          fi
+          CLEAN_STORE_PW=$(printf '%s' "$ANDROID_KEYSTORE_PASSWORD" | tr -d '\r\n')
+          CLEAN_KEY_PW=$(printf '%s' "$ANDROID_KEY_PASSWORD" | tr -d '\r\n')
+          CLEAN_ALIAS=$(printf '%s' "$ANDROID_KEY_ALIAS" | tr -d '\r\n')
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > android/app/retrotape-release.p12
+          cat << EOF > android/key.properties
+          storePassword=$CLEAN_STORE_PW
+          keyPassword=$CLEAN_KEY_PW
+          keyAlias=$CLEAN_ALIAS
+          storeFile=retrotape-release.p12
+          EOF
+          keytool -list -keystore android/app/retrotape-release.p12 -storetype PKCS12 -storepass "$CLEAN_STORE_PW" | head -n 10
+
       - name: Build universal & arm64-v8a release APKs
         run: |
           flutter pub get
@@ -64,13 +87,22 @@ jobs:
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/RetroTape-android-arm64-v8a.apk
           ls -lh dist/
 
-      - name: Verify APK signature
+      - name: Verify persistent release APK signature
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
-          if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs dist/RetroTape-android-arm64-v8a.apk
-            "$APKSIGNER" verify --print-certs dist/RetroTape-android-universal.apk
+          if [ -z "$APKSIGNER" ]; then
+            echo "ERROR: apksigner not found"
+            exit 1
           fi
+          CERTS=$("$APKSIGNER" verify --print-certs dist/RetroTape-android-arm64-v8a.apk)
+          echo "$CERTS"
+          echo "$CERTS" | grep -q "CN=RetroTape"
+          "$APKSIGNER" verify --print-certs dist/RetroTape-android-universal.apk | grep -q "CN=RetroTape"
+          echo "Verified: both APKs are signed with persistent RetroTape release certificate."
+
+      - name: Clean temporary keystore files
+        if: always()
+        run: rm -f android/app/retrotape-release.p12 android/key.properties
 
       - name: Upload Android APKs
         uses: actions/upload-artifact@v4
@@ -182,10 +214,9 @@ jobs:
           - **Linux x64 (portátil):** `RetroTape-linux-x64.tar.gz` *(requiere `libmpv` instalado)*
 
           ### Novedades en esta versión
-          - **Biblioteca musical con escaneo recursivo por carpetas:** selecciona una o más carpetas de música y explora automáticamente todas sus subcarpetas, con búsqueda interna y filtro por carpeta/álbum.
-          - **10 emisoras de Rock y Metal:** SomaFM Metal Detector, ROCK ANTENNE (Heavy Metal, Hard Rock, Classic Perlen), RADIO BOB! (Metal, Harte Saite, Symphonic Metal, Classic Rock), Radio Paradise Rock Mix y SomaFM Left Coast 70s, con filtros por género (`Todas`, `Metal`, `Rock`, `Synth`, `Chill`).
-          - **Visor y buscador de letras sincronizadas:** lee archivos `.lrc` locales automáticamente, busca letras sincronizadas en línea vía **LRCLIB**, resalta y desplaza la letra en vivo con karaoke interactivo (toca cualquier línea para saltar a ese instante) y permite ajustar desfase `±0.5s`.
-          - **4 diseños de cassette retro + carretes físicos + medidor VU dual + botones mecánicos con SFX WAV.**
+          - **Firma digital persistente para Android:** a partir de `v1.1.1`, todas las compilaciones se firman con el mismo certificado oficial de Release guardado en GitHub Secrets, permitiendo actualizar futuras versiones directamente encima sin desinstalar ni perder tu biblioteca, emisoras o letras.
+          - *(Solo si vienes de `v1.0.0` o `v1.1.0`, desinstala una última vez antes de instalar `v1.1.1`; a partir de aquí ya nunca volverá a pasar).*
+          - Incluye biblioteca recursiva por carpetas, 10 emisoras de Rock y Metal, visor/buscador de letras sincronizadas (LRC + LRCLIB), 4 diseños de cassette, carretes físicos, medidor VU dual y sonidos mecánicos WAV.
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
