@@ -63,8 +63,7 @@ class _LyricsPanelState extends State<LyricsPanel> {
     if (!_scrollCtrl.hasClients) return;
     const approxItemHeight = 46.0;
     final viewport = _scrollCtrl.position.viewportDimension;
-    final target =
-        (index * approxItemHeight - viewport * 0.35).clamp(
+    final target = (index * approxItemHeight - viewport * 0.35).clamp(
       0.0,
       _scrollCtrl.position.maxScrollExtent,
     );
@@ -73,6 +72,103 @@ class _LyricsPanelState extends State<LyricsPanel> {
       duration: const Duration(milliseconds: 300),
       curve: Curves.easeOutCubic,
     );
+  }
+
+  Future<void> _openManualEditor() async {
+    final ctrl = widget.controller;
+    final current = ctrl.currentLyrics;
+    final initialText = current == null
+        ? ''
+        : (current.rawSyncedLyrics.isNotEmpty
+            ? current.rawSyncedLyrics
+            : current.plainLyrics);
+    final textCtrl = TextEditingController(text: initialText);
+
+    final savedText = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1D24),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: Color(0xFF333846)),
+        ),
+        title: const Row(
+          children: [
+            Icon(Icons.edit_note_rounded, color: Color(0xFFF5B942)),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Escribir o Pegar Letra',
+                style: TextStyle(
+                  color: Color(0xFFF2F4F8),
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Admite texto normal o formato LRC sincronizado (ej: [00:15.20] Primera línea). Se guardará en RetroTape y como archivo .lrc/.txt junto a tu canción.',
+                style: TextStyle(color: Color(0xFF9EA6B8), fontSize: 11.5),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: textCtrl,
+                maxLines: 10,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontFamily: 'monospace',
+                  fontSize: 12.5,
+                ),
+                decoration: InputDecoration(
+                  hintText: '[00:12.00] Pega aquí la letra...',
+                  hintStyle: const TextStyle(color: Color(0xFF5D6575)),
+                  filled: true,
+                  fillColor: const Color(0xFF111318),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: Color(0xFF2E3340)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text(
+              'Cancelar',
+              style: TextStyle(color: Color(0xFF9EA6B8)),
+            ),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF28D17C),
+              foregroundColor: const Color(0xFF0D1410),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(textCtrl.text),
+            icon: const Icon(Icons.save_rounded, size: 17),
+            label: const Text(
+              'Guardar letra',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+    textCtrl.dispose();
+
+    if (savedText != null && savedText.trim().isNotEmpty) {
+      await ctrl.saveManualLyrics(savedText);
+    }
   }
 
   String _formatTs(Duration d) {
@@ -100,7 +196,7 @@ class _LyricsPanelState extends State<LyricsPanel> {
 
         return Column(
           children: [
-            // Search bar for synchronized lyrics (LRCLIB)
+            // Search bar for synchronized lyrics (LRCLIB) + Manual editor
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
               child: Row(
@@ -147,13 +243,13 @@ class _LyricsPanelState extends State<LyricsPanel> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
                       backgroundColor: const Color(0xFFF5B942),
                       foregroundColor: const Color(0xFF141519),
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
+                        horizontal: 10,
                         vertical: 11,
                       ),
                       shape: RoundedRectangleBorder(
@@ -172,6 +268,19 @@ class _LyricsPanelState extends State<LyricsPanel> {
                       ),
                     ),
                   ),
+                  if (ctrl.currentItem != null) ...[
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: 'Escribir o pegar letra manualmente',
+                      onPressed: _openManualEditor,
+                      icon: const Icon(
+                        Icons.edit_note_rounded,
+                        color: Color(0xFFD0D6E2),
+                        size: 22,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -234,7 +343,7 @@ class _LyricsPanelState extends State<LyricsPanel> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
                       child: Text(
-                        'Resultados encontrados (${results.length}) — elige uno:',
+                        'Resultados encontrados (${results.length}) — elige uno para ver y guardar:',
                         style: const TextStyle(
                           color: Color(0xFF9EA6B8),
                           fontSize: 11.5,
@@ -376,7 +485,7 @@ class _LyricsPanelState extends State<LyricsPanel> {
                         ),
                         const SizedBox(height: 6),
                         const Text(
-                          'Lee archivos .lrc locales automáticamente o busca letras sincronizadas en línea (LRCLIB) para cualquier canción local o que escuches en la radio.',
+                          'Busca letras sincronizadas en línea (LRCLIB), guárdalas permanentemente (.lrc/.txt + caché) para las canciones que no tienen letra, o escríbela manualmente.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: Color(0xFF8C94A6),
@@ -385,23 +494,41 @@ class _LyricsPanelState extends State<LyricsPanel> {
                         ),
                         const SizedBox(height: 14),
                         if (ctrl.currentItem != null)
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: const Color(0xFFF5B942),
-                              side: const BorderSide(color: Color(0xFFF5B942)),
-                            ),
-                            onPressed: () {
-                              final q = ctrl.currentItem!.lyricsSearchQuery;
-                              _searchCtrl.text = q;
-                              ctrl.searchSyncedLyrics(q);
-                            },
-                            icon: const Icon(Icons.auto_awesome_rounded,
-                                size: 17),
-                            label: Text(
-                              'Buscar "${ctrl.currentItem!.title}"',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFFF5B942),
+                                  foregroundColor: const Color(0xFF141519),
+                                ),
+                                onPressed: () {
+                                  final q = ctrl.currentItem!.lyricsSearchQuery;
+                                  _searchCtrl.text = q;
+                                  ctrl.searchSyncedLyrics(q);
+                                },
+                                icon: const Icon(Icons.auto_awesome_rounded,
+                                    size: 16),
+                                label: Text(
+                                  'Buscar "${ctrl.currentItem!.title}"',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFFDCE2EE),
+                                  side: const BorderSide(
+                                      color: Color(0xFF3A4152)),
+                                ),
+                                onPressed: _openManualEditor,
+                                icon: const Icon(Icons.edit_note_rounded,
+                                    size: 17),
+                                label: const Text('Pegar / Editar'),
+                              ),
+                            ],
                           ),
                       ],
                     ),
@@ -426,78 +553,167 @@ class _LyricsPanelState extends State<LyricsPanel> {
 
     return Column(
       children: [
-        // Metadata & Sync offset bar
+        // Metadata + Save action + Sync offset bar
         Container(
           margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             color: const Color(0xFF101318),
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: const Color(0xFF282E3B)),
+            border: Border.all(
+              color: ctrl.currentLyricsSaved
+                  ? const Color(0xFF28D17C).withValues(alpha: 0.45)
+                  : const Color(0xFFF5B942).withValues(alpha: 0.45),
+            ),
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      lyrics.trackName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFFF5B942),
-                        fontWeight: FontWeight.w800,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                    Text(
-                      '${lyrics.artistName.isEmpty ? "Artista" : lyrics.artistName} · ${lyrics.hasSynced ? "SYNC (${lyrics.source})" : lyrics.source}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFF8C94A6),
-                        fontSize: 10.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (lyrics.hasSynced && !isStream) ...[
-                _MiniSyncBtn(
-                  label: '-0.5s',
-                  onTap: () => ctrl.adjustLyricsOffset(-500),
-                ),
-                const SizedBox(width: 4),
-                GestureDetector(
-                  onTap: ctrl.resetLyricsOffset,
-                  child: Text(
-                    '${ctrl.lyricsOffsetMs >= 0 ? "+" : ""}${offsetSec}s',
-                    style: const TextStyle(
-                      color: Color(0xFF42F59B),
-                      fontFamily: 'monospace',
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w800,
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          lyrics.trackName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFFF5B942),
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                        Text(
+                          '${lyrics.artistName.isEmpty ? "Artista" : lyrics.artistName} · ${lyrics.hasSynced ? "SYNC (${lyrics.source})" : lyrics.source}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFF8C94A6),
+                            fontSize: 10.5,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                const SizedBox(width: 4),
-                _MiniSyncBtn(
-                  label: '+0.5s',
-                  onTap: () => ctrl.adjustLyricsOffset(500),
-                ),
-              ],
-              const SizedBox(width: 4),
-              IconButton(
-                tooltip: 'Quitar letra guardada',
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(
-                  Icons.close_rounded,
-                  size: 17,
-                  color: Color(0xFF8C94A6),
-                ),
-                onPressed: ctrl.clearCurrentLyrics,
+                  if (ctrl.currentItem != null) ...[
+                    if (!ctrl.currentLyricsSaved)
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF28D17C),
+                          foregroundColor: const Color(0xFF0C1410),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: ctrl.saveCurrentLyrics,
+                        icon: const Icon(Icons.save_rounded, size: 15),
+                        label: const Text(
+                          'Guardar',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      )
+                    else
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF143023),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color:
+                                const Color(0xFF28D17C).withValues(alpha: 0.5),
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.check_circle_rounded,
+                              size: 13,
+                              color: Color(0xFF42F59B),
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              'GUARDADA',
+                              style: TextStyle(
+                                color: Color(0xFF42F59B),
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                  IconButton(
+                    tooltip: 'Quitar letra',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      size: 17,
+                      color: Color(0xFF8C94A6),
+                    ),
+                    onPressed: ctrl.clearCurrentLyrics,
+                  ),
+                ],
               ),
+              if (ctrl.lyricsSaveNote != null || (lyrics.hasSynced && !isStream))
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    children: [
+                      if (ctrl.lyricsSaveNote != null)
+                        Expanded(
+                          child: Text(
+                            ctrl.lyricsSaveNote!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: ctrl.currentLyricsSaved
+                                  ? const Color(0xFF79E5AD)
+                                  : const Color(0xFFF5D06B),
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      if (lyrics.hasSynced && !isStream) ...[
+                        const SizedBox(width: 6),
+                        _MiniSyncBtn(
+                          label: '-0.5s',
+                          onTap: () => ctrl.adjustLyricsOffset(-500),
+                        ),
+                        const SizedBox(width: 4),
+                        GestureDetector(
+                          onTap: ctrl.resetLyricsOffset,
+                          child: Text(
+                            '${ctrl.lyricsOffsetMs >= 0 ? "+" : ""}${offsetSec}s',
+                            style: const TextStyle(
+                              color: Color(0xFF42F59B),
+                              fontFamily: 'monospace',
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        _MiniSyncBtn(
+                          label: '+0.5s',
+                          onTap: () => ctrl.adjustLyricsOffset(500),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
             ],
           ),
         ),
@@ -516,9 +732,7 @@ class _LyricsPanelState extends State<LyricsPanel> {
 
                     return InkWell(
                       borderRadius: BorderRadius.circular(10),
-                      onTap: isStream
-                          ? null
-                          : () => ctrl.seek(line.timestamp),
+                      onTap: isStream ? null : () => ctrl.seek(line.timestamp),
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 220),
                         padding: const EdgeInsets.symmetric(

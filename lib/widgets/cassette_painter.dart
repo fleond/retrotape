@@ -34,7 +34,7 @@ class CassettePainter extends CustomPainter {
       Radius.circular(w * 0.038),
     );
 
-    // 1. Drop shadow & optional neon glow
+    // 1. Optional neon glow
     if (skin.hasNeonGlow) {
       final glowPaint = Paint()
         ..color = skin.labelAccent.withValues(alpha: isPlaying ? 0.34 : 0.16)
@@ -47,7 +47,13 @@ class CassettePainter extends CustomPainter {
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [skin.shellPrimary, skin.shellSecondary],
+        colors: skin.hasMetallicSheen
+            ? [
+                skin.shellPrimary,
+                Color.lerp(skin.shellPrimary, Colors.white, 0.08)!,
+                skin.shellSecondary,
+              ]
+            : [skin.shellPrimary, skin.shellSecondary],
       ).createShader(Rect.fromLTWH(0, 0, w, h));
     canvas.drawRRect(shellRect, shellPaint);
 
@@ -141,7 +147,6 @@ class CassettePainter extends CustomPainter {
     double rightTapeR,
     double hubR,
   ) {
-    // Internal dark graphite slip-sheet shape
     final slipRect = RRect.fromRectAndRadius(
       Rect.fromLTWH(w * 0.07, h * 0.11, w * 0.86, h * 0.68),
       Radius.circular(w * 0.02),
@@ -151,12 +156,10 @@ class CassettePainter extends CustomPainter {
       Paint()..color = Colors.black.withValues(alpha: 0.25),
     );
 
-    // Full tape spools visible faintly through smoked plastic
     final ghostTapePaint = Paint()..color = skin.tapeColor.withValues(alpha: 0.88);
     canvas.drawCircle(leftCenter, leftTapeR, ghostTapePaint);
     canvas.drawCircle(rightCenter, rightTapeR, ghostTapePaint);
 
-    // Guide rollers in bottom corners
     final rollerPaint = Paint()..color = const Color(0xFFD8E0E8);
     final rollerCenterPaint = Paint()..color = const Color(0xFF475361);
     final leftRoller = Offset(w * 0.13, h * 0.80);
@@ -166,7 +169,6 @@ class CassettePainter extends CustomPainter {
     canvas.drawCircle(rightRoller, h * 0.045, rollerPaint);
     canvas.drawCircle(rightRoller, h * 0.018, rollerCenterPaint);
 
-    // Internal diagonal tape paths from spools to rollers
     final tapeLinePaint = Paint()
       ..color = skin.tapeColor.withValues(alpha: 0.9)
       ..strokeWidth = max(1.5, h * 0.012);
@@ -181,7 +183,6 @@ class CassettePainter extends CustomPainter {
       tapeLinePaint,
     );
 
-    // Subtle hub outlines
     canvas.drawCircle(
       leftCenter,
       hubR,
@@ -209,7 +210,7 @@ class CassettePainter extends CustomPainter {
       Paint()..color = skin.labelBackground,
     );
 
-    // Top color band & thin secondary stripe
+    // Top color band & thin secondary stripe (classic 1986 Maxell racing stripes)
     final topBandH = h * 0.082;
     canvas.drawRect(
       Rect.fromLTWH(w * 0.072, h * 0.088, w * 0.856, topBandH),
@@ -219,14 +220,26 @@ class CassettePainter extends CustomPainter {
       Rect.fromLTWH(w * 0.072, h * 0.088 + topBandH, w * 0.856, h * 0.018),
       Paint()..color = skin.labelSecondaryAccent,
     );
+    if (skin.windowStyle == CassetteWindowStyle.maxellWide) {
+      // Signature thin parallel accent pinstripe from 1986 Maxell series
+      canvas.drawRect(
+        Rect.fromLTWH(
+          w * 0.072,
+          h * 0.088 + topBandH + h * 0.025,
+          w * 0.856,
+          h * 0.009,
+        ),
+        Paint()..color = skin.labelAccent.withValues(alpha: 0.72),
+      );
+    }
 
     // Subtle ruled writing lines in upper title zone
     final linePaint = Paint()
       ..color = skin.labelText.withValues(alpha: 0.16)
       ..strokeWidth = 0.9;
     canvas.drawLine(
-      Offset(w * 0.11, h * 0.275),
-      Offset(w * 0.89, h * 0.275),
+      Offset(w * 0.11, h * 0.278),
+      Offset(w * 0.89, h * 0.278),
       linePaint,
     );
     canvas.drawLine(
@@ -238,7 +251,7 @@ class CassettePainter extends CustomPainter {
     // Bottom colored footer bar inside label
     canvas.drawRect(
       Rect.fromLTWH(w * 0.072, h * 0.648, w * 0.856, h * 0.068),
-      Paint()..color = skin.labelSecondaryAccent.withValues(alpha: 0.88),
+      Paint()..color = skin.labelSecondaryAccent.withValues(alpha: 0.9),
     );
 
     // Side badge (A / B)
@@ -264,17 +277,17 @@ class CassettePainter extends CustomPainter {
       align: TextAlign.center,
     );
 
-    // Top band header text
+    // Top band brand header text
     _paintText(
       canvas,
-      isStream ? 'LIVE FM STREAM · STEREO' : 'RETROTAPE HIGH FIDELITY',
+      isStream ? 'LIVE FM · ${skin.brandHeader}' : skin.brandHeader,
       Offset(w * 0.10, h * 0.104),
       w * 0.58,
       TextStyle(
-        color: Colors.white.withValues(alpha: 0.95),
-        fontWeight: FontWeight.w800,
-        fontSize: h * 0.044,
-        letterSpacing: 1.4,
+        color: Colors.white.withValues(alpha: 0.96),
+        fontWeight: FontWeight.w900,
+        fontSize: h * 0.043,
+        letterSpacing: 1.3,
       ),
     );
 
@@ -282,13 +295,13 @@ class CassettePainter extends CustomPainter {
     _paintText(
       canvas,
       skin.typeBadge,
-      Offset(w * 0.72, h * 0.098),
-      w * 0.18,
+      Offset(w * 0.68, h * 0.098),
+      w * 0.22,
       TextStyle(
         color: Colors.white,
         fontWeight: FontWeight.w900,
-        fontSize: h * 0.056,
-        letterSpacing: 1.2,
+        fontSize: h * 0.054,
+        letterSpacing: 1.0,
       ),
       align: TextAlign.right,
     );
@@ -330,10 +343,10 @@ class CassettePainter extends CustomPainter {
       Offset(w * 0.10, h * 0.660),
       w * 0.80,
       TextStyle(
-        color: Colors.white.withValues(alpha: 0.9),
+        color: Colors.white.withValues(alpha: 0.92),
         fontWeight: FontWeight.w700,
-        fontSize: h * 0.038,
-        letterSpacing: 1.2,
+        fontSize: h * 0.036,
+        letterSpacing: 1.1,
       ),
       align: TextAlign.center,
     );
@@ -360,10 +373,31 @@ class CassettePainter extends CustomPainter {
     double rightTapeR,
     double hubR,
   ) {
-    // Dark cassette window surround
+    final (outerRect, innerRect, outerRadius, innerRadius) =
+        switch (skin.windowStyle) {
+      CassetteWindowStyle.maxellWide => (
+          Rect.fromLTWH(w * 0.145, h * 0.365, w * 0.71, h * 0.27),
+          Rect.fromLTWH(w * 0.16, h * 0.38, w * 0.68, h * 0.24),
+          h * 0.055,
+          h * 0.045,
+        ),
+      CassetteWindowStyle.vintageRect => (
+          Rect.fromLTWH(w * 0.21, h * 0.385, w * 0.58, h * 0.23),
+          Rect.fromLTWH(w * 0.225, h * 0.40, w * 0.55, h * 0.20),
+          h * 0.025,
+          h * 0.018,
+        ),
+      CassetteWindowStyle.classicOval => (
+          Rect.fromLTWH(w * 0.19, h * 0.375, w * 0.62, h * 0.25),
+          Rect.fromLTWH(w * 0.205, h * 0.39, w * 0.59, h * 0.22),
+          h * 0.115,
+          h * 0.10,
+        ),
+    };
+
     final windowOuter = RRect.fromRectAndRadius(
-      Rect.fromLTWH(w * 0.19, h * 0.375, w * 0.62, h * 0.25),
-      Radius.circular(h * 0.115),
+      outerRect,
+      Radius.circular(outerRadius),
     );
     canvas.drawRRect(
       windowOuter,
@@ -377,16 +411,14 @@ class CassettePainter extends CustomPainter {
         ..strokeWidth = 1.6,
     );
 
-    // Clipped viewing cavity showing the magnetic tape reels
     final cavity = RRect.fromRectAndRadius(
-      Rect.fromLTWH(w * 0.205, h * 0.39, w * 0.59, h * 0.22),
-      Radius.circular(h * 0.10),
+      innerRect,
+      Radius.circular(innerRadius),
     );
 
     canvas.save();
     canvas.clipRRect(cavity);
 
-    // Cavity background
     canvas.drawRRect(
       cavity,
       Paint()..color = skin.windowBackground,
@@ -434,10 +466,10 @@ class CassettePainter extends CustomPainter {
 
     // Diagonal acrylic glass glare
     final glarePath = Path()
-      ..moveTo(w * 0.26, h * 0.39)
-      ..lineTo(w * 0.42, h * 0.39)
-      ..lineTo(w * 0.30, h * 0.61)
-      ..lineTo(w * 0.18, h * 0.61)
+      ..moveTo(w * 0.24, innerRect.top)
+      ..lineTo(w * 0.40, innerRect.top)
+      ..lineTo(w * 0.28, innerRect.bottom)
+      ..lineTo(w * 0.16, innerRect.bottom)
       ..close();
     canvas.drawPath(
       glarePath,
@@ -445,10 +477,10 @@ class CassettePainter extends CustomPainter {
     );
 
     final glarePath2 = Path()
-      ..moveTo(w * 0.56, h * 0.39)
-      ..lineTo(w * 0.62, h * 0.39)
-      ..lineTo(w * 0.50, h * 0.61)
-      ..lineTo(w * 0.44, h * 0.61)
+      ..moveTo(w * 0.56, innerRect.top)
+      ..lineTo(w * 0.62, innerRect.top)
+      ..lineTo(w * 0.50, innerRect.bottom)
+      ..lineTo(w * 0.44, innerRect.bottom)
       ..close();
     canvas.drawPath(
       glarePath2,
@@ -464,14 +496,12 @@ class CassettePainter extends CustomPainter {
     double outerRadius,
     double hubRadius,
   ) {
-    // Base magnetic tape pack
     canvas.drawCircle(
       center,
       outerRadius,
       Paint()..color = skin.tapeColor,
     );
 
-    // Subtle concentric tape wind rings for tactile depth
     final ringPaint = Paint()
       ..color = Colors.white.withValues(alpha: 0.06)
       ..style = PaintingStyle.stroke
@@ -480,7 +510,6 @@ class CassettePainter extends CustomPainter {
       canvas.drawCircle(center, r, ringPaint);
     }
 
-    // Outer tape edge highlight
     canvas.drawCircle(
       center,
       outerRadius,
@@ -496,14 +525,12 @@ class CassettePainter extends CustomPainter {
     canvas.translate(center.dx, center.dy);
     canvas.rotate(angle);
 
-    // Outer flange ring
     canvas.drawCircle(
       Offset.zero,
       radius,
       Paint()..color = skin.hubColor,
     );
 
-    // Subtle shading ring
     canvas.drawCircle(
       Offset.zero,
       radius * 0.82,
@@ -513,14 +540,12 @@ class CassettePainter extends CustomPainter {
         ..strokeWidth = radius * 0.12,
     );
 
-    // Inner spindle hole
     canvas.drawCircle(
       Offset.zero,
       radius * 0.64,
       Paint()..color = skin.hubTeethColor,
     );
 
-    // 6 classic drive teeth around the inner hub
     final toothPaint = Paint()..color = skin.hubColor;
     for (int i = 0; i < 6; i++) {
       final a = (pi * 2 / 6) * i;
@@ -540,7 +565,6 @@ class CassettePainter extends CustomPainter {
       canvas.restore();
     }
 
-    // Small registration mark so rotation speed is visually unmistakable
     canvas.drawCircle(
       Offset(radius * 0.84, 0),
       radius * 0.09,
@@ -579,13 +603,11 @@ class CassettePainter extends CustomPainter {
         ..strokeWidth = 1.3,
     );
 
-    // Visible brown magnetic tape band running along the very bottom head cutout
     canvas.drawRect(
       Rect.fromLTWH(w * 0.34, h * 0.955, w * 0.32, h * 0.036),
       Paint()..color = skin.tapeColor,
     );
 
-    // Classic capstan & guide pin holes
     final holePaint = Paint()..color = const Color(0xFF0A0A0D);
     final holeBorder = Paint()
       ..color = Colors.white.withValues(alpha: 0.12)
@@ -601,7 +623,6 @@ class CassettePainter extends CustomPainter {
       canvas.drawCircle(pt, h * 0.043, holeBorder);
     }
 
-    // Rectangular alignment slots
     final leftSlot = RRect.fromRectAndRadius(
       Rect.fromCenter(
         center: Offset(w * 0.385, h * 0.885),

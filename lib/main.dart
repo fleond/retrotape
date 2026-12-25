@@ -1,20 +1,44 @@
+import 'dart:io';
+import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'screens/deck_screen.dart';
 import 'services/audio_controller.dart';
+import 'services/retro_audio_handler.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
-  runApp(const RetroTapeApp());
+
+  RetroTapeAudioHandler? audioHandler;
+  if (!kIsWeb && Platform.isAndroid) {
+    try {
+      audioHandler = await AudioService.init(
+        builder: () => RetroTapeAudioHandler(),
+        config: const AudioServiceConfig(
+          androidNotificationChannelId: 'com.fleond.retrotape.audio',
+          androidNotificationChannelName: 'RetroTape Reproducción',
+          androidNotificationOngoing: false,
+          androidStopForegroundOnPause: true,
+        ),
+      );
+    } catch (_) {
+      audioHandler = null;
+    }
+  }
+
+  runApp(RetroTapeApp(audioHandler: audioHandler));
 }
 
 class RetroTapeApp extends StatefulWidget {
   final bool enableAudioEngine;
+  final RetroTapeAudioHandler? audioHandler;
 
   const RetroTapeApp({
     super.key,
     this.enableAudioEngine = true,
+    this.audioHandler,
   });
 
   @override
@@ -28,6 +52,7 @@ class _RetroTapeAppState extends State<RetroTapeApp> {
   void initState() {
     super.initState();
     _controller = AudioController(
+      audioHandler: widget.audioHandler,
       enableAudioEngine: widget.enableAudioEngine,
     );
   }

@@ -218,9 +218,11 @@ jobs:
           - **Linux x64 (portátil):** `RetroTape-linux-x64.tar.gz` *(requiere `libmpv` instalado)*
 
           ### Novedades en esta versión
-          - **Firma digital persistente para Android:** a partir de `v1.1.1`, todas las compilaciones se firman con el mismo certificado oficial de Release guardado en GitHub Secrets, permitiendo actualizar futuras versiones directamente encima sin desinstalar ni perder tu biblioteca, emisoras o letras.
-          - *(Solo si vienes de `v1.0.0` o `v1.1.0`, desinstala una última vez antes de instalar `v1.1.1`; a partir de aquí ya nunca volverá a pasar).*
-          - Incluye biblioteca recursiva por carpetas, 10 emisoras de Rock y Metal, visor/buscador de letras sincronizadas (LRC + LRCLIB), 4 diseños de cassette, carretes físicos, medidor VU dual y sonidos mecánicos WAV.
+          - **Compatibilidad con Android Auto + controles en pantalla de bloqueo y Bluetooth:** navega tu Biblioteca Local y tus Radios de Metal y Rock directamente desde el tablero del auto (`MediaBrowserService` + `automotive_app_desc.xml`). *(Para APKs fuera de Google Play, activa una vez "Fuentes desconocidas" en los ajustes de desarrollador de Android Auto).*
+          - **Modo Walkman a pantalla completa:** botón `WALKMAN` para ver el cassette gigante a pantalla completa dentro de una carcasa metálica estilo Walkman de los 80, con rotación horizontal en 1 toque, subtítulo de letra en vivo y cambio rápido de cassette.
+          - **Guardar letras encontradas + Editor manual:** guarda permanentemente cualquier letra encontrada en LRCLIB (en memoria y como archivo `.lrc`/`.txt` junto a la canción) o pega/escribe letras manualmente para canciones sin letra en línea.
+          - **11 diseños históricos de cassettes (homenaje a Maxell 1986):** Maxell XLII '86, XLII-S '86, UR '86, UDS-I '86, UDS-II '86, MX Metal '86, TDK D-90 '82, Sony HF-S '88, BASF Chrome '79, Clear Smoke '90s y Synthwave Neón '84.
+          - **Firma digital persistente:** actualiza directamente sobre `v1.1.1` sin desinstalar ni perder tu biblioteca, emisoras ni letras guardadas.
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then

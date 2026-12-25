@@ -57,23 +57,23 @@ def render_cassette_icon(size: int) -> bytes:
             r, g, b = 18, 21, 28
 
             if 0.12 <= nx <= 0.88 and 0.24 <= ny <= 0.76:
-                r, g, b = 42, 44, 52
+                r, g, b = 34, 35, 42
                 if 0.17 <= nx <= 0.83 and 0.29 <= ny <= 0.62:
                     if ny <= 0.36:
-                        r, g, b = 200, 40, 41
+                        r, g, b = 212, 168, 72  # Maxell XLII gold header
                     else:
-                        r, g, b = 243, 235, 216
+                        r, g, b = 24, 24, 28  # Matte obsidian label
                 if 0.26 <= nx <= 0.74 and 0.42 <= ny <= 0.58:
-                    r, g, b = 16, 18, 22
+                    r, g, b = 12, 13, 17
                 if 0.26 <= nx <= 0.74 and 0.65 <= ny <= 0.76:
-                    r, g, b = 28, 30, 36
+                    r, g, b = 26, 27, 32
 
                 for cx, tape_r in ((0.36, 0.095), (0.64, 0.075)):
                     dist = ((nx - cx) ** 2 + (ny - 0.50) ** 2) ** 0.5
                     if dist <= 0.032:
-                        r, g, b = 24, 24, 28
+                        r, g, b = 20, 20, 24
                     elif dist <= 0.055:
-                        r, g, b = 245, 185, 66
+                        r, g, b = 242, 198, 92
                     elif dist <= tape_r and 0.42 <= ny <= 0.58:
                         r, g, b = 64, 38, 30
 
@@ -93,11 +93,11 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import io.flutter.embedding.android.FlutterActivity
+import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+class MainActivity : AudioServiceActivity() {
     private val channelName = "com.fleond.retrotape/permissions"
     private val audioPermRequestCode = 4084
     private var pendingPermResult: MethodChannel.Result? = null
@@ -172,6 +172,36 @@ class MainActivity : FlutterActivity() {
         }
     }
 }
+"""
+
+AUTOMOTIVE_APP_DESC_XML = """<?xml version="1.0" encoding="utf-8"?>
+<automotiveApp>
+    <uses name="media" />
+</automotiveApp>
+"""
+
+ANDROID_AUTO_COMPONENTS = """
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
+        <service
+            android:name="com.ryanheise.audioservice.AudioService"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="true"
+            tools:ignore="Instantiatable">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name="com.ryanheise.audioservice.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
 """
 
 
@@ -257,9 +287,20 @@ def configure_android() -> None:
     manifest_path = Path("android/app/src/main/AndroidManifest.xml")
     if manifest_path.exists():
         text = manifest_path.read_text(encoding="utf-8")
+
+        if "xmlns:tools=" not in text:
+            text = text.replace(
+                'xmlns:android="http://schemas.android.com/apk/res/android"',
+                'xmlns:android="http://schemas.android.com/apk/res/android"\n    xmlns:tools="http://schemas.android.com/tools"',
+                1,
+            )
+
         permissions = [
             '    <uses-permission android:name="android.permission.INTERNET" />',
             '    <uses-permission android:name="android.permission.WAKE_LOCK" />',
+            '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+            '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />',
+            '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
             '    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />',
             '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
             '    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />',
@@ -286,15 +327,31 @@ def configure_android() -> None:
                 1,
             )
 
+        if "com.ryanheise.audioservice.AudioService" not in text:
+            text = text.replace(
+                "</application>",
+                ANDROID_AUTO_COMPONENTS + "\n    </application>",
+                1,
+            )
+
         manifest_path.write_text(text, encoding="utf-8")
-        print("Configured AndroidManifest.xml")
+        print("Configured AndroidManifest.xml with Android Auto & AudioService")
+
+    # Create automotive_app_desc.xml for Android Auto media support
+    xml_dir = Path("android/app/src/main/res/xml")
+    xml_dir.mkdir(parents=True, exist_ok=True)
+    (xml_dir / "automotive_app_desc.xml").write_text(
+        AUTOMOTIVE_APP_DESC_XML,
+        encoding="utf-8",
+    )
+    print("Created automotive_app_desc.xml for Android Auto")
 
     configure_android_gradle_signing()
 
     kt_candidates = list(Path("android/app/src/main/kotlin").rglob("MainActivity.kt"))
     if kt_candidates:
         kt_candidates[0].write_text(MAIN_ACTIVITY_KT, encoding="utf-8")
-        print(f"Configured {kt_candidates[0]} with native permission channel")
+        print(f"Configured {kt_candidates[0]} extending AudioServiceActivity")
 
     densities = {
         "mipmap-mdpi": 48,

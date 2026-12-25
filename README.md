@@ -1,13 +1,16 @@
 # RetroTape 📼
 
-Reproductor de música retro multiplataforma (**Android APK**, **Windows** y **Linux**) construido en **Flutter**, con animaciones de cassettes clásicos, física realista de carretes, biblioteca recursiva por carpetas, letras sincronizadas y emisoras Rock/Metal online.
+Reproductor de música retro multiplataforma (**Android APK + Android Auto**, **Windows** y **Linux**) construido en **Flutter**, con 11 diseños históricos de cassettes (homenaje a la serie **Maxell 1986**), **Modo Walkman** a pantalla completa, biblioteca recursiva por carpetas, letras sincronizadas guardables y emisoras Rock/Metal.
 
 ## Características
-- **4 diseños de cassette intercambiables:** *TDK D-90 Clásico*, *Maxell XL-II Cromado*, *Clear Smoke '90s* y *Synthwave Neón '84*.
-- **Física realista de cinta:** el tamaño de los rollos y la velocidad angular de cada carrete responden en tiempo real al progreso de la canción, con cambio de **Lado A / Lado B**.
-- **Biblioteca recursiva por carpetas:** selecciona una o varias carpetas de música (`MP3`, `FLAC`, `WAV`, `OGG`, `M4A`, `AAC`, `OPUS`, `WMA`), escanea todas sus subcarpetas automáticamente, filtra por búsqueda o álbum/subcarpeta y re-escanea cuando añadas música nueva.
-- **Emisoras de Rock, Metal, Synth y Chill:** 16 emisoras precargadas (incluyendo 10 canales de Heavy Metal, Symphonic Metal, Hard Rock y Classic Rock) con filtros por género y opción para añadir tus propias URLs.
-- **Letras sincronizadas (LRC + LRCLIB):** carga automáticamente archivos `.lrc` locales, permite buscar letras sincronizadas en línea en **LRCLIB**, muestra karaoke sincronizado con desplazamiento automático (y barra en vivo bajo el cassette), salto al tocar cualquier línea y ajuste de desfase `±0.5s`.
+- **11 diseños históricos de cassettes:**
+  - **Colección Maxell 1986:** *XLII '86*, *XLII-S '86*, *UR '86*, *UDS-I '86*, *UDS-II '86* y *MX Metal '86*
+  - **Otros clásicos:** *TDK D-90 '82*, *Sony HF-S '88*, *BASF Chrome '79*, *Clear Smoke '90s* y *Synthwave Neón '84*
+- **Modo Walkman pantalla completa:** carcasa metálica retro de los 80, cassette a pantalla completa, rotación horizontal instantánea, controles discretos y subtítulo de letra en vivo.
+- **Android Auto + Notificación / Pantalla de bloqueo:** navega tu Biblioteca Local y tus Radios de Metal y Rock desde el auto (`MediaBrowserService`).
+- **Biblioteca recursiva por carpetas:** selecciona una o varias carpetas de música (`MP3`, `FLAC`, `WAV`, `OGG`, `M4A`, `AAC`, `OPUS`, `WMA`), escanea todas sus subcarpetas y filtra por álbum/carpeta o búsqueda.
+- **Letras sincronizadas (LRC + LRCLIB) con guardado permanente:** busca letras en línea, guárdalas en caché y como `.lrc`/`.txt` junto a la canción, o escríbelas/pégalas manualmente.
+- **16 emisoras online (10 de Rock y Metal)** + formulario para añadir tus propias URLs.
 - **Botones mecánicos con sonidos WAV + Medidor VU dual (analógico y LED).**
 
 ## Descargas directas

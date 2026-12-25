@@ -102,7 +102,7 @@ class StorageService {
 
   Future<String> loadSkinId() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_kSkinId) ?? 'tdk_classic';
+    return prefs.getString(_kSkinId) ?? 'maxell_chrome';
   }
 
   Future<void> saveSkinId(String skinId) async {

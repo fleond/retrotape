@@ -4,40 +4,79 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/audio_item.dart';
 import '../models/lyrics_model.dart';
 
+class SaveLyricsResult {
+  final bool savedToCache;
+  final String? savedSidecarPath;
+
+  const SaveLyricsResult({
+    required this.savedToCache,
+    this.savedSidecarPath,
+  });
+
+  bool get savedAnywhere => savedToCache || savedSidecarPath != null;
+}
+
 class LyricsService {
   static const _kCachePrefix = 'retrotape_lyrics_cache_v1_';
 
-  /// Tries to load a local `.lrc` file sitting next to a local audio file.
+  String _uriKey(String uri) =>
+      '$_kCachePrefix${uri.replaceAll('\\', '/').toLowerCase().hashCode.abs()}';
+
+  String _idKey(String id) => '$_kCachePrefix${id.hashCode.abs()}';
+
+  /// Tries to load a local `.lrc` or `.txt` file sitting next to a local audio file.
   Future<LyricsData?> loadLocalSidecarLrc(AudioItem item) async {
     if (item.isStream || item.uri.isEmpty) return null;
     try {
       final dot = item.uri.lastIndexOf('.');
       if (dot <= 0) return null;
-      final lrcPath = '${item.uri.substring(0, dot)}.lrc';
-      final file = File(lrcPath);
-      if (!await file.exists()) return null;
-      final content = await file.readAsString(encoding: utf8);
-      final parsed = LyricsData.parseLrc(content);
-      if (parsed.isEmpty && content.trim().isEmpty) return null;
-      return LyricsData(
-        trackName: item.title,
-        artistName: item.artist,
-        albumName: item.folder,
-        rawSyncedLyrics: parsed.isNotEmpty ? content : '',
-        plainLyrics: parsed.isEmpty ? content : '',
-        syncedLines: parsed,
-        source: 'Archivo .LRC local',
-      );
+      final basePath = item.uri.substring(0, dot);
+
+      final lrcFile = File('$basePath.lrc');
+      if (await lrcFile.exists()) {
+        final content = await lrcFile.readAsString(encoding: utf8);
+        final parsed = LyricsData.parseLrc(content);
+        if (parsed.isNotEmpty || content.trim().isNotEmpty) {
+          return LyricsData(
+            trackName: item.title,
+            artistName: item.artist,
+            albumName: item.folder,
+            rawSyncedLyrics: parsed.isNotEmpty ? content : '',
+            plainLyrics: parsed.isEmpty ? content : '',
+            syncedLines: parsed,
+            source: 'Archivo .LRC local',
+          );
+        }
+      }
+
+      final txtFile = File('$basePath.txt');
+      if (await txtFile.exists()) {
+        final content = await txtFile.readAsString(encoding: utf8);
+        if (content.trim().isNotEmpty) {
+          final parsed = LyricsData.parseLrc(content);
+          return LyricsData(
+            trackName: item.title,
+            artistName: item.artist,
+            albumName: item.folder,
+            rawSyncedLyrics: parsed.isNotEmpty ? content : '',
+            plainLyrics: parsed.isEmpty ? content : '',
+            syncedLines: parsed,
+            source: 'Archivo .TXT local',
+          );
+        }
+      }
+      return null;
     } catch (_) {
       return null;
     }
   }
 
-  /// Loads cached lyrics previously saved for [trackKey].
-  Future<LyricsData?> loadCachedLyrics(String trackKey) async {
+  /// Loads cached lyrics previously saved for [item] (matches by ID or file URI).
+  Future<LyricsData?> loadCachedLyricsForItem(AudioItem item) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString('$_kCachePrefix${trackKey.hashCode.abs()}');
+      final raw = prefs.getString(_idKey(item.id)) ??
+          (item.uri.isNotEmpty ? prefs.getString(_uriKey(item.uri)) : null);
       if (raw == null || raw.isEmpty) return null;
       final map = jsonDecode(raw) as Map<String, dynamic>;
       return LyricsData.fromJson(map);
@@ -46,34 +85,60 @@ class LyricsService {
     }
   }
 
-  /// Saves [lyrics] in local cache and optionally writes a `.lrc` sidecar file
-  /// next to a local audio file if synced lyrics are available.
-  Future<void> saveLyricsForItem(AudioItem item, LyricsData lyrics) async {
+  /// Persists [lyrics] for [item] in local app storage AND writes a `.lrc` (or `.txt`)
+  /// sidecar file next to the local audio file whenever writable.
+  Future<SaveLyricsResult> saveLyricsForItem(
+    AudioItem item,
+    LyricsData lyrics,
+  ) async {
+    bool savedCache = false;
+    String? sidecarPath;
+
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        '$_kCachePrefix${item.id.hashCode.abs()}',
-        jsonEncode(lyrics.toJson()),
-      );
+      final encoded = jsonEncode(lyrics.toJson());
+      await prefs.setString(_idKey(item.id), encoded);
+      if (item.uri.isNotEmpty) {
+        await prefs.setString(_uriKey(item.uri), encoded);
+      }
+      savedCache = true;
     } catch (_) {}
 
-    if (!item.isStream && lyrics.rawSyncedLyrics.trim().isNotEmpty) {
+    if (!item.isStream && item.uri.isNotEmpty) {
       try {
         final dot = item.uri.lastIndexOf('.');
         if (dot > 0) {
-          final lrcFile = File('${item.uri.substring(0, dot)}.lrc');
-          await lrcFile.writeAsString(lyrics.rawSyncedLyrics, encoding: utf8);
+          final basePath = item.uri.substring(0, dot);
+          if (lyrics.rawSyncedLyrics.trim().isNotEmpty) {
+            final lrcPath = '$basePath.lrc';
+            await File(lrcPath)
+                .writeAsString(lyrics.rawSyncedLyrics, encoding: utf8);
+            sidecarPath = lrcPath;
+          } else if (lyrics.plainLyrics.trim().isNotEmpty) {
+            final txtPath = '$basePath.txt';
+            await File(txtPath)
+                .writeAsString(lyrics.plainLyrics, encoding: utf8);
+            sidecarPath = txtPath;
+          }
         }
       } catch (_) {
-        // Writing sidecar .lrc is best-effort (cache already succeeded).
+        // Sidecar file write is best-effort; app cache already persisted it.
       }
     }
+
+    return SaveLyricsResult(
+      savedToCache: savedCache,
+      savedSidecarPath: sidecarPath,
+    );
   }
 
-  Future<void> clearCachedLyrics(String trackKey) async {
+  Future<void> clearCachedLyricsForItem(AudioItem item) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.remove('$_kCachePrefix${trackKey.hashCode.abs()}');
+      await prefs.remove(_idKey(item.id));
+      if (item.uri.isNotEmpty) {
+        await prefs.remove(_uriKey(item.uri));
+      }
     } catch (_) {}
   }
 
@@ -88,7 +153,7 @@ class LyricsService {
       final request = await client.getUrl(uri);
       request.headers.set(
         HttpHeaders.userAgentHeader,
-        'RetroTape/1.1.0 (https://github.com/fleond/retrotape)',
+        'RetroTape/1.2.0 (https://github.com/fleond/retrotape)',
       );
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
 
@@ -108,7 +173,6 @@ class LyricsService {
           .where((l) => !l.isEmpty)
           .toList();
 
-      // Prioritize results that include synchronized timestamps!
       results.sort((a, b) {
         if (a.hasSynced != b.hasSynced) {
           return a.hasSynced ? -1 : 1;

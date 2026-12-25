@@ -5,6 +5,7 @@ import '../widgets/cassette_widget.dart';
 import '../widgets/library_panel.dart';
 import '../widgets/transport_deck.dart';
 import '../widgets/vu_meter_widget.dart';
+import 'walkman_screen.dart';
 
 class DeckScreen extends StatefulWidget {
   final AudioController controller;
@@ -65,6 +66,17 @@ class _DeckScreenState extends State<DeckScreen> {
     } else {
       _openMobileDrawer(initialTab: 2);
     }
+  }
+
+  void _openWalkmanMode() {
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        pageBuilder: (_, __, ___) =>
+            WalkmanScreen(controller: widget.controller),
+        transitionsBuilder: (_, anim, __, child) =>
+            FadeTransition(opacity: anim, child: child),
+      ),
+    );
   }
 
   String _formatDuration(Duration d) {
@@ -247,15 +259,8 @@ class _DeckScreenState extends State<DeckScreen> {
                 ),
               ),
               _FaceplatePillButton(
-                icon: Icons.lyrics_rounded,
-                label: 'LETRAS',
-                active: hasLyrics,
-                onTap: () => _openLyrics(isWide: isWide),
-              ),
-              const SizedBox(width: 5),
-              _FaceplatePillButton(
                 icon: Icons.flip_rounded,
-                label: ctrl.isSideB ? 'B' : 'A',
+                label: ctrl.isSideB ? 'LADO B' : 'LADO A',
                 active: ctrl.isSideB,
                 onTap: ctrl.flipSide,
               ),
@@ -267,6 +272,33 @@ class _DeckScreenState extends State<DeckScreen> {
                 label: 'SFX',
                 active: ctrl.sfxEnabled,
                 onTap: ctrl.toggleSfx,
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 10),
+
+          // Quick mode strip: Walkman fullscreen + Synced Lyrics
+          Row(
+            children: [
+              Expanded(
+                child: _FaceplatePillButton(
+                  icon: Icons.fullscreen_rounded,
+                  label: 'WALKMAN',
+                  active: false,
+                  expand: true,
+                  onTap: _openWalkmanMode,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _FaceplatePillButton(
+                  icon: Icons.lyrics_rounded,
+                  label: hasLyrics ? 'LETRAS · OK' : 'LETRAS',
+                  active: hasLyrics,
+                  expand: true,
+                  onTap: () => _openLyrics(isWide: isWide),
+                ),
               ),
             ],
           ),
@@ -708,12 +740,14 @@ class _FaceplatePillButton extends StatelessWidget {
   final IconData icon;
   final String label;
   final bool active;
+  final bool expand;
   final VoidCallback onTap;
 
   const _FaceplatePillButton({
     required this.icon,
     required this.label,
     required this.active,
+    this.expand = false,
     required this.onTap,
   });
 
@@ -723,7 +757,7 @@ class _FaceplatePillButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(8),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
           color: active ? const Color(0xFF2B2415) : const Color(0xFF12151B),
           borderRadius: BorderRadius.circular(8),
@@ -734,7 +768,8 @@ class _FaceplatePillButton extends StatelessWidget {
           ),
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
               icon,

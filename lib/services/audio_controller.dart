@@ -9,6 +9,7 @@ import '../models/lyrics_model.dart';
 import 'library_scanner.dart';
 import 'lyrics_service.dart';
 import 'permission_service.dart';
+import 'retro_audio_handler.dart';
 import 'sfx_service.dart';
 import 'storage_service.dart';
 
@@ -26,6 +27,7 @@ class AudioController extends ChangeNotifier {
   final LibraryScanner _scanner;
   final PermissionService _permissions;
   final LyricsService _lyricsService;
+  final RetroTapeAudioHandler? _audioHandler;
   final bool _enableAudioEngine;
   Player? _player;
 
@@ -44,6 +46,8 @@ class AudioController extends ChangeNotifier {
 
   // Lyrics state
   LyricsData? _currentLyrics;
+  bool _currentLyricsSaved = false;
+  String? _lyricsSaveNote;
   List<LyricsData> _lyricsSearchResults = [];
   bool _isLoadingLyrics = false;
   String? _lyricsError;
@@ -71,17 +75,52 @@ class AudioController extends ChangeNotifier {
     LibraryScanner? scanner,
     PermissionService? permissions,
     LyricsService? lyricsService,
+    RetroTapeAudioHandler? audioHandler,
     bool enableAudioEngine = true,
   })  : _storage = storage ?? StorageService(),
         _scanner = scanner ?? LibraryScanner(),
         _permissions = permissions ?? PermissionService(),
         _lyricsService = lyricsService ?? LyricsService(),
+        _audioHandler = audioHandler,
         _enableAudioEngine = enableAudioEngine,
         _sfx = sfx ?? SfxService(enableAudioEngine: enableAudioEngine) {
+    _bindAudioHandler();
     if (_enableAudioEngine) {
       _initPlayer();
     }
     _hydrate();
+  }
+
+  void _bindAudioHandler() {
+    final handler = _audioHandler;
+    if (handler == null) return;
+    handler.onPlayRequested = playOrResume;
+    handler.onPauseRequested = pause;
+    handler.onStopRequested = () => stop(playSfx: false);
+    handler.onSkipNextRequested = nextTrack;
+    handler.onSkipPrevRequested = previousTrack;
+    handler.onSeekRequested = seek;
+    handler.getLocalTracks = () => _localTracks;
+    handler.getRadioStations = () => _radioStations;
+    handler.onPlayMediaIdRequested = (mediaId) async {
+      final all = [..._localTracks, ..._radioStations];
+      for (final item in all) {
+        if (item.id == mediaId) {
+          await playItem(item, playSfx: false);
+          return;
+        }
+      }
+    };
+  }
+
+  void _syncAndroidAuto() {
+    _audioHandler?.syncNowPlaying(
+      item: _currentItem,
+      isPlaying: _isPlaying,
+      isBuffering: _isBuffering,
+      position: _position,
+      duration: _duration,
+    );
   }
 
   // Getters
@@ -94,6 +133,8 @@ class AudioController extends ChangeNotifier {
   bool get needsAndroidFolderPermission => _needsAndroidFolderPermission;
 
   LyricsData? get currentLyrics => _currentLyrics;
+  bool get currentLyricsSaved => _currentLyricsSaved;
+  String? get lyricsSaveNote => _lyricsSaveNote;
   List<LyricsData> get lyricsSearchResults =>
       List.unmodifiable(_lyricsSearchResults);
   bool get isLoadingLyrics => _isLoadingLyrics;
@@ -149,11 +190,13 @@ class AudioController extends ChangeNotifier {
         } else if (_transportMode == TapeTransportMode.playing) {
           _transportMode = TapeTransportMode.paused;
         }
+        _syncAndroidAuto();
         notifyListeners();
       }));
 
       _subs.add(player.stream.buffering.listen((buffering) {
         _isBuffering = buffering;
+        _syncAndroidAuto();
         notifyListeners();
       }));
 
@@ -164,6 +207,7 @@ class AudioController extends ChangeNotifier {
 
       _subs.add(player.stream.duration.listen((dur) {
         _duration = dur;
+        _syncAndroidAuto();
         notifyListeners();
       }));
 
@@ -208,6 +252,7 @@ class AudioController extends ChangeNotifier {
       if (_currentItem != null) {
         _loadOfflineLyricsFor(_currentItem!);
       }
+      _syncAndroidAuto();
       notifyListeners();
     } catch (_) {}
   }
@@ -249,7 +294,6 @@ class AudioController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Recursively scans all saved library folders and merges with manually picked files.
   Future<void> rescanLibrary() async {
     if (_libraryFolders.isEmpty) {
       _statusMessage = 'Primero elige al menos una carpeta de música.';
@@ -274,7 +318,6 @@ class AudioController extends ChangeNotifier {
       );
 
       final scannedUris = result.tracks.map((t) => t.uri).toSet();
-      // Keep manually picked tracks that live outside scanned folders.
       final manualExtras = _localTracks.where((existing) {
         if (scannedUris.contains(existing.uri)) return false;
         return !_libraryFolders.any((folder) => existing.uri.startsWith(folder));
@@ -290,7 +333,7 @@ class AudioController extends ChangeNotifier {
 
       if (result.tracks.isEmpty && _needsAndroidFolderPermission) {
         _statusMessage =
-            'Android bloqueó la lectura recursiva. Toca "Permitir acceso a carpetas" para escanear subcarpetas.';
+            'Android bloqueó la lectura recursiva. Toca "Permitir acceso" para escanear subcarpetas.';
       } else {
         _statusMessage =
             'Biblioteca actualizada: ${result.tracks.length} pista(s) encontradas en ${_libraryFolders.length} carpeta(s).';
@@ -405,6 +448,8 @@ class AudioController extends ChangeNotifier {
 
   Future<void> _loadOfflineLyricsFor(AudioItem item) async {
     _currentLyrics = null;
+    _currentLyricsSaved = false;
+    _lyricsSaveNote = null;
     _lyricsSearchResults = [];
     _lyricsError = null;
     _lyricsOffsetMs = 0;
@@ -414,14 +459,18 @@ class AudioController extends ChangeNotifier {
     if (_currentItem?.id != item.id) return;
     if (sidecar != null) {
       _currentLyrics = sidecar;
+      _currentLyricsSaved = true;
+      _lyricsSaveNote = 'Cargada desde ${sidecar.source}';
       notifyListeners();
       return;
     }
 
-    final cached = await _lyricsService.loadCachedLyrics(item.id);
+    final cached = await _lyricsService.loadCachedLyricsForItem(item);
     if (_currentItem?.id != item.id) return;
     if (cached != null) {
       _currentLyrics = cached;
+      _currentLyricsSaved = true;
+      _lyricsSaveNote = 'Guardada en memoria de RetroTape';
       notifyListeners();
     }
   }
@@ -443,7 +492,8 @@ class AudioController extends ChangeNotifier {
       final results = await _lyricsService.searchOnline(trimmed);
       _lyricsSearchResults = results;
       if (results.isEmpty) {
-        _lyricsError = 'No se encontraron letras para "$trimmed". Prueba simplificando el título.';
+        _lyricsError =
+            'No se encontraron letras para "$trimmed". Prueba simplificando el título o usa "Pegar / Editar".';
       }
     } catch (e) {
       _lyricsError = 'No se pudo conectar a LRCLIB: $e';
@@ -453,17 +503,63 @@ class AudioController extends ChangeNotifier {
     }
   }
 
+  /// Loads a found lyric result for preview; user can also explicitly save it
+  /// (and we offer a prominent Guardar button to persist it as .lrc/.txt + cache).
   Future<void> selectLyricsResult(LyricsData lyrics) async {
     await _sfx.play(MechanicalSound.buttonClick);
     _currentLyrics = lyrics;
+    _currentLyricsSaved = false;
+    _lyricsSaveNote = 'Vista previa — toca "Guardar" para asignarla a esta canción';
     _lyricsSearchResults = [];
     _lyricsError = null;
     _lyricsOffsetMs = 0;
     notifyListeners();
+  }
 
-    if (_currentItem != null) {
-      await _lyricsService.saveLyricsForItem(_currentItem!, lyrics);
+  /// Explicitly saves the active lyrics to persistent cache and sidecar `.lrc`/`.txt`.
+  Future<void> saveCurrentLyrics() async {
+    final item = _currentItem;
+    final lyrics = _currentLyrics;
+    if (item == null || lyrics == null || lyrics.isEmpty) return;
+
+    await _sfx.play(MechanicalSound.buttonClick);
+    final result = await _lyricsService.saveLyricsForItem(item, lyrics);
+    if (result.savedAnywhere) {
+      _currentLyricsSaved = true;
+      if (result.savedSidecarPath != null) {
+        final ext = result.savedSidecarPath!.endsWith('.lrc') ? '.lrc' : '.txt';
+        _lyricsSaveNote =
+            'Guardada en RetroTape y como archivo $ext junto a la canción';
+      } else {
+        _lyricsSaveNote = 'Guardada en memoria local para "${item.title}"';
+      }
+      _statusMessage = _lyricsSaveNote;
+    } else {
+      _lyricsSaveNote = 'No se pudo guardar la letra';
     }
+    notifyListeners();
+  }
+
+  /// Saves user-written or pasted lyrics (plain text or LRC timestamps) for the current song.
+  Future<void> saveManualLyrics(String rawText) async {
+    final item = _currentItem;
+    final trimmed = rawText.trim();
+    if (item == null || trimmed.isEmpty) return;
+
+    final parsedSynced = LyricsData.parseLrc(trimmed);
+    final manual = LyricsData(
+      trackName: item.title,
+      artistName: item.artist.isNotEmpty ? item.artist : item.subtitle,
+      albumName: item.folder,
+      rawSyncedLyrics: parsedSynced.isNotEmpty ? trimmed : '',
+      plainLyrics: parsedSynced.isEmpty ? trimmed : '',
+      syncedLines: parsedSynced,
+      source: 'Manual',
+    );
+    _currentLyrics = manual;
+    _lyricsSearchResults = [];
+    _lyricsError = null;
+    await saveCurrentLyrics();
   }
 
   void adjustLyricsOffset(int deltaMs) {
@@ -479,9 +575,11 @@ class AudioController extends ChangeNotifier {
   Future<void> clearCurrentLyrics() async {
     await _sfx.play(MechanicalSound.buttonClick);
     if (_currentItem != null) {
-      await _lyricsService.clearCachedLyrics(_currentItem!.id);
+      await _lyricsService.clearCachedLyricsForItem(_currentItem!);
     }
     _currentLyrics = null;
+    _currentLyricsSaved = false;
+    _lyricsSaveNote = null;
     _lyricsError = null;
     notifyListeners();
   }
@@ -499,6 +597,7 @@ class AudioController extends ChangeNotifier {
     _position = Duration.zero;
     _duration = Duration.zero;
     _transportMode = TapeTransportMode.playing;
+    _syncAndroidAuto();
     notifyListeners();
 
     _loadOfflineLyricsFor(item);
@@ -515,10 +614,12 @@ class AudioController extends ChangeNotifier {
         _statusMessage = 'Error al abrir audio: $e';
         _transportMode = TapeTransportMode.stopped;
         _isPlaying = false;
+        _syncAndroidAuto();
         notifyListeners();
       }
     } else {
       _isPlaying = true;
+      _syncAndroidAuto();
       notifyListeners();
     }
   }
@@ -546,6 +647,7 @@ class AudioController extends ChangeNotifier {
     } else {
       _transportMode = TapeTransportMode.playing;
       _isPlaying = true;
+      _syncAndroidAuto();
       notifyListeners();
       await _player?.play();
     }
@@ -559,6 +661,7 @@ class AudioController extends ChangeNotifier {
     await _sfx.play(MechanicalSound.buttonClick);
     _transportMode = TapeTransportMode.paused;
     _isPlaying = false;
+    _syncAndroidAuto();
     notifyListeners();
     await _player?.pause();
   }
@@ -580,6 +683,7 @@ class AudioController extends ChangeNotifier {
     _isPlaying = false;
     _isBuffering = false;
     _position = Duration.zero;
+    _syncAndroidAuto();
     notifyListeners();
     await _player?.stop();
   }
@@ -593,6 +697,7 @@ class AudioController extends ChangeNotifier {
       ),
     );
     _position = clamped;
+    _syncAndroidAuto();
     notifyListeners();
     await _player?.seek(clamped);
   }
@@ -679,6 +784,7 @@ class AudioController extends ChangeNotifier {
     if (_isEjected && _isPlaying) {
       _isPlaying = false;
       _transportMode = TapeTransportMode.paused;
+      _syncAndroidAuto();
       await _player?.pause();
     }
     notifyListeners();
@@ -696,6 +802,12 @@ class AudioController extends ChangeNotifier {
     _currentSkin = skin;
     await _storage.saveSkinId(skin.id);
     notifyListeners();
+  }
+
+  Future<void> cycleNextSkin() async {
+    final idx = CassetteSkin.presets.indexWhere((s) => s.id == _currentSkin.id);
+    final next = CassetteSkin.presets[(idx + 1) % CassetteSkin.presets.length];
+    await selectSkin(next);
   }
 
   Future<void> flipSide() async {
