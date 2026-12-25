@@ -1,0 +1,101 @@
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/audio_item.dart';
+
+class StorageService {
+  static const _kLocalTracks = 'retrotape_local_tracks_v1';
+  static const _kRadioStations = 'retrotape_radio_stations_v1';
+  static const _kSkinId = 'retrotape_skin_id_v1';
+  static const _kSfxEnabled = 'retrotape_sfx_enabled_v1';
+  static const _kAnalogVu = 'retrotape_analog_vu_v1';
+  static const _kVolume = 'retrotape_volume_v1';
+
+  Future<List<AudioItem>> loadLocalTracks() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kLocalTracks);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map(AudioItem.fromJson)
+          .where((item) => item.uri.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveLocalTracks(List<AudioItem> tracks) async {
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = jsonEncode(tracks.map((e) => e.toJson()).toList());
+    await prefs.setString(_kLocalTracks, encoded);
+  }
+
+  Future<List<AudioItem>> loadRadioStations() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kRadioStations);
+    if (raw == null || raw.isEmpty) {
+      return List<AudioItem>.from(AudioItem.defaultStations);
+    }
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      final parsed = list
+          .whereType<Map<String, dynamic>>()
+          .map(AudioItem.fromJson)
+          .where((item) => item.uri.isNotEmpty)
+          .toList();
+      return parsed.isEmpty
+          ? List<AudioItem>.from(AudioItem.defaultStations)
+          : parsed;
+    } catch (_) {
+      return List<AudioItem>.from(AudioItem.defaultStations);
+    }
+  }
+
+  Future<void> saveRadioStations(List<AudioItem> stations) async {
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = jsonEncode(stations.map((e) => e.toJson()).toList());
+    await prefs.setString(_kRadioStations, encoded);
+  }
+
+  Future<String> loadSkinId() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kSkinId) ?? 'tdk_classic';
+  }
+
+  Future<void> saveSkinId(String skinId) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kSkinId, skinId);
+  }
+
+  Future<bool> loadSfxEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kSfxEnabled) ?? true;
+  }
+
+  Future<void> saveSfxEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kSfxEnabled, enabled);
+  }
+
+  Future<bool> loadAnalogVu() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kAnalogVu) ?? true;
+  }
+
+  Future<void> saveAnalogVu(bool analog) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kAnalogVu, analog);
+  }
+
+  Future<double> loadVolume() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getDouble(_kVolume) ?? 85.0).clamp(0.0, 100.0);
+  }
+
+  Future<void> saveVolume(double volume) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_kVolume, volume.clamp(0.0, 100.0));
+  }
+}
