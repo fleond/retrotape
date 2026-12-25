@@ -14,6 +14,7 @@ class CassetteWidget extends StatefulWidget {
   final double progress;
   final TapeTransportMode transportMode;
   final bool isEjected;
+  final bool isDark;
   final VoidCallback? onTapFlip;
 
   const CassetteWidget({
@@ -26,6 +27,7 @@ class CassetteWidget extends StatefulWidget {
     required this.progress,
     required this.transportMode,
     required this.isEjected,
+    this.isDark = true,
     this.onTapFlip,
   });
 
@@ -120,19 +122,23 @@ class _CassetteWidgetState extends State<CassetteWidget>
           curve: Curves.easeOutBack,
           scale: widget.isEjected ? 0.94 : 1.0,
           child: Container(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: const Color(0xFF0E0F12),
-              borderRadius: BorderRadius.circular(20),
+              color: widget.isDark
+                  ? const Color(0xFF0C0E12)
+                  : const Color(0xFFD2D7E0),
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: const Color(0xFF2B2E36),
-                width: 2,
+                color: widget.isDark
+                    ? const Color(0xFF39404E)
+                    : const Color(0xFFB5BECC),
+                width: 1.6,
               ),
-              boxShadow: const [
+              boxShadow: [
                 BoxShadow(
-                  color: Colors.black54,
-                  blurRadius: 18,
-                  offset: Offset(0, 8),
+                  color: Colors.black.withValues(alpha: widget.isDark ? 0.55 : 0.18),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
                 ),
               ],
             ),

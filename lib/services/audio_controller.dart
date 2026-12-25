@@ -59,6 +59,7 @@ class AudioController extends ChangeNotifier {
   bool _isSideB = false;
   bool _sfxEnabled = true;
   bool _analogVu = true;
+  bool _isDarkMode = true;
   bool _shuffle = false;
   bool _repeatOne = false;
   bool _isEjected = false;
@@ -161,6 +162,7 @@ class AudioController extends ChangeNotifier {
   bool get isSideB => _isSideB;
   bool get sfxEnabled => _sfxEnabled;
   bool get analogVu => _analogVu;
+  bool get isDarkMode => _isDarkMode;
   bool get shuffle => _shuffle;
   bool get repeatOne => _repeatOne;
   bool get isEjected => _isEjected;
@@ -263,6 +265,7 @@ class AudioController extends ChangeNotifier {
       _sfxEnabled = await _storage.loadSfxEnabled();
       _sfx.enabled = _sfxEnabled;
       _analogVu = await _storage.loadAnalogVu();
+      _isDarkMode = await _storage.loadDarkMode();
       _volume = await _storage.loadVolume();
       await _player?.setVolume(_volume);
       if (_currentItem == null && _localTracks.isNotEmpty) {
@@ -865,6 +868,13 @@ class AudioController extends ChangeNotifier {
     await _sfx.play(MechanicalSound.buttonClick);
     _analogVu = !_analogVu;
     await _storage.saveAnalogVu(_analogVu);
+    notifyListeners();
+  }
+
+  Future<void> toggleThemeMode() async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    _isDarkMode = !_isDarkMode;
+    await _storage.saveDarkMode(_isDarkMode);
     notifyListeners();
   }
 

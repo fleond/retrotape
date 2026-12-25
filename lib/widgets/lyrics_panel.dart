@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/lyrics_model.dart';
 import '../services/audio_controller.dart';
+import '../theme/retro_theme.dart';
 
 class LyricsPanel extends StatefulWidget {
   final AudioController controller;
@@ -191,6 +192,7 @@ class _LyricsPanelState extends State<LyricsPanel> {
       listenable: widget.controller,
       builder: (context, _) {
         final ctrl = widget.controller;
+        final c = RetroThemeColors.of(ctrl.isDarkMode);
         final lyrics = ctrl.currentLyrics;
         final results = ctrl.lyricsSearchResults;
 
@@ -204,41 +206,38 @@ class _LyricsPanelState extends State<LyricsPanel> {
                   Expanded(
                     child: TextField(
                       controller: _searchCtrl,
-                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      style: TextStyle(color: c.textPrimary, fontSize: 13),
                       textInputAction: TextInputAction.search,
                       onSubmitted: (q) => ctrl.searchSyncedLyrics(q),
                       decoration: InputDecoration(
                         hintText: 'Buscar artista y canción...',
-                        hintStyle: const TextStyle(
-                          color: Color(0xFF6B7385),
+                        hintStyle: TextStyle(
+                          color: c.textMuted,
                           fontSize: 12.5,
                         ),
-                        prefixIcon: const Icon(
+                        prefixIcon: Icon(
                           Icons.lyrics_rounded,
                           size: 18,
-                          color: Color(0xFFF5B942),
+                          color: c.accent,
                         ),
                         isDense: true,
                         filled: true,
-                        fillColor: const Color(0xFF101318),
+                        fillColor: c.surfaceInput,
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 10,
                           vertical: 10,
                         ),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
-                          borderSide:
-                              const BorderSide(color: Color(0xFF2B303C)),
+                          borderSide: BorderSide(color: c.surfaceBorder),
                         ),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
-                          borderSide:
-                              const BorderSide(color: Color(0xFF2B303C)),
+                          borderSide: BorderSide(color: c.surfaceBorder),
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
-                          borderSide:
-                              const BorderSide(color: Color(0xFFF5B942)),
+                          borderSide: BorderSide(color: c.accent),
                         ),
                       ),
                     ),

@@ -17,18 +17,23 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('RetroTape deck renders title, Walkman, Lyrics, VU and transport',
+  testWidgets(
+      'RetroTape deck renders VU PEAK bay, Sony CFS-1000 piano keys, and toggles Dark/Light mode',
       (WidgetTester tester) async {
     await tester.pumpWidget(const RetroTapeApp(enableAudioEngine: false));
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('RETROTAPE'), findsOneWidget);
-    expect(find.text('WALKMAN'), findsOneWidget);
-    expect(find.text('STEREO VU METER'), findsOneWidget);
-    expect(find.text('LETRAS'), findsAtLeastNWidgets(1));
-    expect(find.text('PLAY'), findsOneWidget);
-    expect(find.text('STOP'), findsAtLeastNWidgets(1));
-    expect(find.text('EJECT'), findsOneWidget);
+    expect(find.text('PEAK'), findsOneWidget);
+    expect(find.text('▶ PLAY'), findsOneWidget);
+    expect(find.text('■ STOP'), findsOneWidget);
+    expect(find.text('CINTAS'), findsOneWidget);
+
+    // Toggle to Light mode via top control bar button
+    final themeToggle = find.byIcon(Icons.light_mode_rounded);
+    expect(themeToggle, findsOneWidget);
+    await tester.tap(themeToggle);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byIcon(Icons.dark_mode_rounded), findsOneWidget);
   });
 
   testWidgets('WalkmanScreen renders WM-EX610 chassis and controls cleanly',
@@ -47,15 +52,16 @@ void main() {
     expect(find.text('FF'), findsOneWidget);
   });
 
-  test('CassetteSkin includes full 1986 Maxell lineup plus classic eras', () {
-    expect(CassetteSkin.presets.length, 11);
+  test('CassetteSkin includes full 1986 Maxell lineup plus BASF 84 & classics',
+      () {
+    expect(CassetteSkin.presets.length, 12);
     final maxellCount = CassetteSkin.presets
         .where((s) => s.name.toLowerCase().contains('maxell'))
         .length;
     expect(maxellCount, 6);
     expect(CassetteSkin.byId('maxell_xliis_86').typeBadge, 'XLII-S 90');
     expect(CassetteSkin.byId('maxell_mx_86').typeBadge, 'MX 90');
-    expect(CassetteSkin.byId('basf_chrome_79').typeBadge, 'CrO2 90');
+    expect(CassetteSkin.byId('basf_lh_84').name, 'BASF LH extra I \'84');
     expect(CassetteSkin.byId('unknown_id').id, CassetteSkin.presets.first.id);
   });
 

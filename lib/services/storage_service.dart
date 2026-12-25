@@ -10,6 +10,7 @@ class StorageService {
   static const _kSkinId = 'retrotape_skin_id_v1';
   static const _kSfxEnabled = 'retrotape_sfx_enabled_v1';
   static const _kAnalogVu = 'retrotape_analog_vu_v1';
+  static const _kDarkMode = 'retrotape_dark_mode_v1';
   static const _kVolume = 'retrotape_volume_v1';
 
   Future<List<AudioItem>> loadLocalTracks() async {
@@ -128,6 +129,16 @@ class StorageService {
   Future<void> saveAnalogVu(bool analog) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kAnalogVu, analog);
+  }
+
+  Future<bool> loadDarkMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kDarkMode) ?? true;
+  }
+
+  Future<void> saveDarkMode(bool darkMode) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kDarkMode, darkMode);
   }
 
   Future<double> loadVolume() async {

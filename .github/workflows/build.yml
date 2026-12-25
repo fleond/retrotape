@@ -225,11 +225,12 @@ jobs:
           - **Windows x64 (portátil):** `RetroTape-windows-x64.zip` *(descomprimir y ejecutar `retrotape.exe`)*
           - **Linux x64 (portátil):** `RetroTape-linux-x64.tar.gz` *(requiere `libmpv` instalado)*
 
-          ### Novedades en esta versión (`v1.3.0`)
-          - **Nuevo motor nativo de notificaciones, Isla Dinámica y pantalla bloqueada (`RetroMediaService.kt`):** reemplaza `audio_service` por una implementación 100% nativa en Kotlin con `android.media.session.MediaSession`, `Notification.MediaStyle` (`VISIBILITY_PUBLIC`), servicio en primer plano `FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK`, carátula Bitmap dinámica con el color del cassette activo y controles reales (`|<<`, `▶/❚❚`, `>>|`, `■`) en barra de notificaciones, isla/cápsula dinámica, pantalla bloqueada, audífonos Bluetooth y Android Auto (`MediaBrowserService` nativo).
-          - **Modo Walkman WM-EX610** en aluminio azul cobalto metálico con lateral plateado, ventana de carretes cromados y botones físicos inferiores.
-          - **11 skins clásicos (serie Maxell 1986)**, biblioteca recursiva, 10 emisoras Rock/Metal y letras sincronizadas guardables.
-          - **Actualización directa** sobre `v1.1.1` / `v1.2.x` con firma oficial `CN=RetroTape`.
+          ### Novedades en esta versión (`v1.4.0`)
+          - **Modo Oscuro y Modo Claro (1 toque):** chasis cepillado grafito con acentos ámbar (Oscuro) y aluminio plateado/perla con acentos azul cobalto (Claro), persistido automáticamente.
+          - **Teclado mecánico estilo Sony CFS-1000 / ZILBA'P:** 6 teclas físicas 3D tipo piano metálicas en pozo oscuro con franja superior serigrafiada, etiqueta roja clásica de Sony (`CINTAS`) y enclavamiento físico al presionar `PLAY`/`PAUSE`.
+          - **Medidores VU rediseñados:** doble dial analógico en abanico con LEDs centrales `PEAK` (verde en Oscuro / azul en Claro) y barra LED horizontal ancha con escala graduada `dB -20 .. 0 .. +7`.
+          - **12 skins clásicos:** añade **BASF LH extra I '84** junto a toda la colección **Maxell 1986**, TDK, Sony, BASF Chrome, Clear Smoke y Synthwave.
+          - **Controles nativos en notificaciones, pantalla bloqueada, Walkman WM-EX610 y Android Auto** + actualización directa con firma oficial `CN=RetroTape`.
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then

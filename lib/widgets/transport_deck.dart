@@ -1,209 +1,391 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/audio_controller.dart';
+import '../theme/retro_theme.dart';
 
+/// Mechanical 6-key piano-key cassette transport deck inspired by the classic
+/// Sony CFS-1000 / ZILBA'P boombox: brushed silkscreened legend strip above
+/// a deep recessed black key-well housing 6 chunky 3D metallic piano keys that
+/// physically depress and latch down.
 class TransportDeck extends StatelessWidget {
   final TapeTransportMode mode;
   final bool isEjected;
+  final RetroThemeColors colors;
   final VoidCallback onRewind;
-  final VoidCallback onPlay;
-  final VoidCallback onPause;
   final VoidCallback onStop;
+  final VoidCallback onPlay;
   final VoidCallback onFastForward;
+  final VoidCallback onPause;
   final VoidCallback onEject;
 
   const TransportDeck({
     super.key,
     required this.mode,
     required this.isEjected,
+    required this.colors,
     required this.onRewind,
-    required this.onPlay,
-    required this.onPause,
     required this.onStop,
+    required this.onPlay,
     required this.onFastForward,
+    required this.onPause,
     required this.onEject,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: const Color(0xFF0C0D10),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF2A2E38), width: 1.5),
+        color: const Color(0xFF0A0C10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: colors.isDark
+              ? const Color(0xFF424956)
+              : const Color(0xFF9EA7B5),
+          width: 1.6,
+        ),
         boxShadow: const [
           BoxShadow(
-            color: Colors.black54,
+            color: Colors.black45,
             blurRadius: 12,
-            offset: Offset(0, 6),
+            offset: Offset(0, 5),
           ),
         ],
       ),
-      child: Row(
-        children: [
-          _MechanicalKey(
-            label: 'REW',
-            icon: Icons.fast_rewind_rounded,
-            active: mode == TapeTransportMode.rewind,
-            ledColor: const Color(0xFF00E5FF),
-            onPressed: onRewind,
-          ),
-          const SizedBox(width: 6),
-          _MechanicalKey(
-            label: 'PLAY',
-            icon: Icons.play_arrow_rounded,
-            active: mode == TapeTransportMode.playing,
-            ledColor: const Color(0xFF28D17C),
-            isPrimary: true,
-            onPressed: onPlay,
-          ),
-          const SizedBox(width: 6),
-          _MechanicalKey(
-            label: 'PAUSE',
-            icon: Icons.pause_rounded,
-            active: mode == TapeTransportMode.paused,
-            ledColor: const Color(0xFFF5B942),
-            onPressed: onPause,
-          ),
-          const SizedBox(width: 6),
-          _MechanicalKey(
-            label: 'STOP',
-            icon: Icons.stop_rounded,
-            active: mode == TapeTransportMode.stopped,
-            ledColor: const Color(0xFF9EA6B8),
-            onPressed: onStop,
-          ),
-          const SizedBox(width: 6),
-          _MechanicalKey(
-            label: 'FF',
-            icon: Icons.fast_forward_rounded,
-            active: mode == TapeTransportMode.fastForward,
-            ledColor: const Color(0xFF00E5FF),
-            onPressed: onFastForward,
-          ),
-          const SizedBox(width: 6),
-          _MechanicalKey(
-            label: 'EJECT',
-            icon: Icons.eject_rounded,
-            active: isEjected,
-            ledColor: const Color(0xFFFF4D5A),
-            onPressed: onEject,
-          ),
-        ],
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12.5),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Sony CFS-1000 satin aluminum silkscreened legend bar above the keys
+            Container(
+              height: 26,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    colors.legendStripBg,
+                    Color.lerp(colors.legendStripBg, Colors.black, 0.10)!,
+                  ],
+                ),
+                border: const Border(
+                  bottom: BorderSide(color: Color(0xFF1A1D22), width: 1.5),
+                ),
+              ),
+              child: Row(
+                children: [
+                  _LegendCell(
+                    symbol: '◀◀',
+                    label: 'REW',
+                    textColor: colors.legendStripText,
+                  ),
+                  _LegendCell(
+                    symbol: '■',
+                    label: 'STOP',
+                    textColor: colors.legendStripText,
+                  ),
+                  _LegendCell(
+                    symbol: '▶',
+                    label: 'PLAY',
+                    textColor: colors.legendStripText,
+                    highlight: mode == TapeTransportMode.playing,
+                    accentColor: colors.accent,
+                  ),
+                  _LegendCell(
+                    symbol: '▶▶',
+                    label: 'FF',
+                    textColor: colors.legendStripText,
+                  ),
+                  _LegendCell(
+                    symbol: '❚❚',
+                    label: 'PAUSE',
+                    textColor: colors.legendStripText,
+                  ),
+                  const _LegendCell(
+                    symbol: '⏏',
+                    label: 'CINTAS',
+                    textColor: Colors.white,
+                    isSonyRedBadge: true,
+                  ),
+                ],
+              ),
+            ),
+
+            // Deep black recessed piano-key bay holding 6 chunky 3D silver keys
+            Container(
+              padding: const EdgeInsets.fromLTRB(6, 5, 6, 8),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0xFF06070A),
+                    Color(0xFF11141A),
+                    Color(0xFF0A0C10),
+                  ],
+                ),
+              ),
+              child: Row(
+                children: [
+                  _SonyPianoKey(
+                    icon: Icons.fast_rewind_rounded,
+                    latched: mode == TapeTransportMode.rewind,
+                    accentColor: colors.accent,
+                    onPressed: onRewind,
+                  ),
+                  const SizedBox(width: 4),
+                  _SonyPianoKey(
+                    icon: Icons.stop_rounded,
+                    latched: false,
+                    accentColor: colors.accent,
+                    onPressed: onStop,
+                  ),
+                  const SizedBox(width: 4),
+                  _SonyPianoKey(
+                    icon: Icons.play_arrow_rounded,
+                    latched: mode == TapeTransportMode.playing,
+                    accentColor: colors.accent,
+                    isPlayKey: true,
+                    onPressed: onPlay,
+                  ),
+                  const SizedBox(width: 4),
+                  _SonyPianoKey(
+                    icon: Icons.fast_forward_rounded,
+                    latched: mode == TapeTransportMode.fastForward,
+                    accentColor: colors.accent,
+                    onPressed: onFastForward,
+                  ),
+                  const SizedBox(width: 4),
+                  _SonyPianoKey(
+                    icon: Icons.pause_rounded,
+                    latched: mode == TapeTransportMode.paused,
+                    accentColor: colors.accent,
+                    onPressed: onPause,
+                  ),
+                  const SizedBox(width: 4),
+                  _SonyPianoKey(
+                    icon: Icons.eject_rounded,
+                    latched: isEjected,
+                    accentColor: const Color(0xFFD94432),
+                    isEjectKey: true,
+                    onPressed: onEject,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _MechanicalKey extends StatefulWidget {
+class _LegendCell extends StatelessWidget {
+  final String symbol;
   final String label;
+  final Color textColor;
+  final bool isSonyRedBadge;
+  final bool highlight;
+  final Color accentColor;
+
+  const _LegendCell({
+    required this.symbol,
+    required this.label,
+    required this.textColor,
+    this.isSonyRedBadge = false,
+    this.highlight = false,
+    this.accentColor = const Color(0xFFFF9B1A),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Center(
+        child: isSonyRedBadge
+            ? Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD64430),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 7.5,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              )
+            : Text(
+                '$symbol $label',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: highlight ? accentColor : textColor,
+                  fontSize: 7.5,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.3,
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+class _SonyPianoKey extends StatefulWidget {
   final IconData icon;
-  final bool active;
-  final Color ledColor;
-  final bool isPrimary;
+  final bool latched;
+  final Color accentColor;
+  final bool isPlayKey;
+  final bool isEjectKey;
   final VoidCallback onPressed;
 
-  const _MechanicalKey({
-    required this.label,
+  const _SonyPianoKey({
     required this.icon,
-    required this.active,
-    required this.ledColor,
-    this.isPrimary = false,
+    required this.latched,
+    required this.accentColor,
+    this.isPlayKey = false,
+    this.isEjectKey = false,
     required this.onPressed,
   });
 
   @override
-  State<_MechanicalKey> createState() => _MechanicalKeyState();
+  State<_SonyPianoKey> createState() => _SonyPianoKeyState();
 }
 
-class _MechanicalKeyState extends State<_MechanicalKey> {
-  bool _down = false;
+class _SonyPianoKeyState extends State<_SonyPianoKey> {
+  bool _fingerDown = false;
 
   @override
   Widget build(BuildContext context) {
-    final pressed = _down || widget.active;
+    final depressed = _fingerDown || widget.latched;
 
     return Expanded(
       child: GestureDetector(
-        onTapDown: (_) => setState(() => _down = true),
+        onTapDown: (_) => setState(() => _fingerDown = true),
         onTapUp: (_) {
-          setState(() => _down = false);
+          setState(() => _fingerDown = false);
           HapticFeedback.mediumImpact();
           widget.onPressed();
         },
-        onTapCancel: () => setState(() => _down = false),
+        onTapCancel: () => setState(() => _fingerDown = false),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 95),
-          height: 62,
-          transform: Matrix4.translationValues(0, pressed ? 2.5 : 0.0, 0),
+          duration: const Duration(milliseconds: 110),
+          curve: Curves.easeOutCubic,
+          height: 58,
+          transform: Matrix4.translationValues(0, depressed ? 4.5 : 0.0, 0),
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: pressed
-                  ? const [Color(0xFF20232B), Color(0xFF17191F)]
-                  : widget.isPrimary
-                      ? const [Color(0xFF393E4A), Color(0xFF242830)]
-                      : const [Color(0xFF323640), Color(0xFF1F222A)],
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(3),
+              bottom: Radius.circular(5),
             ),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: widget.active
-                  ? widget.ledColor.withValues(alpha: 0.75)
-                  : const Color(0xFF474D5C),
-              width: 1.2,
-            ),
-            boxShadow: pressed
+            boxShadow: depressed
                 ? const []
                 : const [
                     BoxShadow(
                       color: Colors.black87,
-                      offset: Offset(0, 3),
+                      offset: Offset(0, 4),
                       blurRadius: 4,
                     ),
                   ],
           ),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              // Tiny status LED
+              // Active recessed status sliver at top of key well
               Container(
-                width: 14,
                 height: 3.5,
                 decoration: BoxDecoration(
-                  color: widget.active
-                      ? widget.ledColor
-                      : const Color(0xFF13151A),
-                  borderRadius: BorderRadius.circular(2),
-                  boxShadow: widget.active
+                  color: widget.latched
+                      ? widget.accentColor
+                      : const Color(0xFF1F232B),
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(3),
+                  ),
+                  boxShadow: widget.latched
                       ? [
                           BoxShadow(
-                            color: widget.ledColor.withValues(alpha: 0.8),
+                            color: widget.accentColor.withValues(alpha: 0.8),
                             blurRadius: 6,
                           ),
                         ]
                       : null,
                 ),
               ),
-              const SizedBox(height: 6),
-              Icon(
-                widget.icon,
-                size: 21,
-                color: widget.active
-                    ? widget.ledColor
-                    : const Color(0xFFE6EAF2),
+
+              // Sloped brushed-aluminum upper piano key body
+              Expanded(
+                flex: 72,
+                child: Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: depressed
+                          ? const [
+                              Color(0xFF818892),
+                              Color(0xFFA0A7B0),
+                              Color(0xFFB5BCC4),
+                            ]
+                          : const [
+                              Color(0xFFB4BAC2),
+                              Color(0xFFDCDFE3),
+                              Color(0xFFF0F2F4),
+                            ],
+                    ),
+                    border: Border(
+                      left: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.45),
+                        width: 0.8,
+                      ),
+                      right: BorderSide(
+                        color: Colors.black.withValues(alpha: 0.35),
+                        width: 0.9,
+                      ),
+                    ),
+                  ),
+                  child: Center(
+                    child: Icon(
+                      widget.icon,
+                      size: widget.isPlayKey ? 24 : 19,
+                      color: widget.latched
+                          ? (widget.isEjectKey
+                              ? const Color(0xFFB8291B)
+                              : const Color(0xFF11151C))
+                          : const Color(0xFF232831),
+                    ),
+                  ),
+                ),
               ),
-              const SizedBox(height: 2),
-              Text(
-                widget.label,
-                style: TextStyle(
-                  color: widget.active
-                      ? widget.ledColor
-                      : const Color(0xFF9EA6B8),
-                  fontSize: 8.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.8,
+
+              // Stepped bright specular bevel crease
+              Container(
+                height: 1.8,
+                color: Colors.white.withValues(alpha: depressed ? 0.35 : 0.85),
+              ),
+
+              // Chunky lower dark-brushed front lip (classic Sony CFS-1000 profile!)
+              Expanded(
+                flex: 28,
+                child: Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: depressed
+                          ? const [Color(0xFF3E444D), Color(0xFF262A30)]
+                          : const [Color(0xFF7B828D), Color(0xFF4B515B)],
+                    ),
+                    borderRadius: const BorderRadius.vertical(
+                      bottom: Radius.circular(4),
+                    ),
+                  ),
                 ),
               ),
             ],

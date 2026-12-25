@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/audio_item.dart';
 import '../models/cassette_skin.dart';
 import '../services/audio_controller.dart';
+import '../theme/retro_theme.dart';
 import 'add_radio_dialog.dart';
 import 'cassette_painter.dart';
 import 'lyrics_panel.dart';
@@ -90,25 +91,29 @@ class _LibraryPanelState extends State<LibraryPanel>
       listenable: widget.controller,
       builder: (context, _) {
         final ctrl = widget.controller;
+        final c = RetroThemeColors.of(ctrl.isDarkMode);
         return Container(
           decoration: BoxDecoration(
-            color: const Color(0xFF15181E),
+            color: c.surfaceCard,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: const Color(0xFF2B303C)),
+            border: Border.all(color: c.surfaceBorder),
           ),
           child: Column(
             children: [
               Container(
-                decoration: const BoxDecoration(
-                  color: Color(0xFF101217),
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(17)),
+                decoration: BoxDecoration(
+                  color: c.isDark
+                      ? const Color(0xFF101217)
+                      : const Color(0xFFE6EBF2),
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(17)),
                 ),
                 child: TabBar(
                   controller: _tabController,
-                  indicatorColor: const Color(0xFFF5B942),
+                  indicatorColor: c.accent,
                   indicatorWeight: 2.5,
-                  labelColor: const Color(0xFFF5B942),
-                  unselectedLabelColor: const Color(0xFF8C94A6),
+                  labelColor: c.accent,
+                  unselectedLabelColor: c.textMuted,
                   labelPadding: const EdgeInsets.symmetric(horizontal: 4),
                   labelStyle: const TextStyle(
                     fontSize: 10.5,
@@ -392,45 +397,44 @@ class _LibraryPanelState extends State<LibraryPanel>
         if (ctrl.localTracks.isNotEmpty) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-            child: TextField(
-              controller: _librarySearchCtrl,
-              style: const TextStyle(color: Colors.white, fontSize: 12.5),
-              onChanged: (v) => setState(() => _libraryQuery = v),
-              decoration: InputDecoration(
-                hintText:
-                    'Filtrar ${ctrl.localTracks.length} pistas (título, artista, carpeta)...',
-                hintStyle: const TextStyle(
-                  color: Color(0xFF6B7385),
-                  fontSize: 12,
-                ),
-                prefixIcon: const Icon(
-                  Icons.search_rounded,
-                  size: 18,
-                  color: Color(0xFF8C94A6),
-                ),
-                suffixIcon: _libraryQuery.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear_rounded, size: 16),
-                        onPressed: () {
-                          _librarySearchCtrl.clear();
-                          setState(() => _libraryQuery = '');
-                        },
-                      )
-                    : null,
-                isDense: true,
-                filled: true,
-                fillColor: const Color(0xFF101318),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: Color(0xFF282D38)),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: Color(0xFF282D38)),
-                ),
-              ),
+            child: Builder(
+              builder: (context) {
+                final c = RetroThemeColors.of(ctrl.isDarkMode);
+                return TextField(
+                  controller: _librarySearchCtrl,
+                  style: TextStyle(color: c.textPrimary, fontSize: 12.5),
+                  onChanged: (v) => setState(() => _libraryQuery = v),
+                  decoration: InputDecoration(
+                    hintText:
+                        'Filtrar ${ctrl.localTracks.length} pistas (título, artista, carpeta)...',
+                    hintStyle: TextStyle(color: c.textMuted, fontSize: 12),
+                    prefixIcon:
+                        Icon(Icons.search_rounded, size: 18, color: c.textMuted),
+                    suffixIcon: _libraryQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear_rounded, size: 16),
+                            onPressed: () {
+                              _librarySearchCtrl.clear();
+                              setState(() => _libraryQuery = '');
+                            },
+                          )
+                        : null,
+                    isDense: true,
+                    filled: true,
+                    fillColor: c.surfaceInput,
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: c.surfaceBorder),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: c.surfaceBorder),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
           if (albums.length > 1)
@@ -443,6 +447,7 @@ class _LibraryPanelState extends State<LibraryPanel>
                   _FilterChipPill(
                     label: 'Todas (${ctrl.localTracks.length})',
                     selected: _selectedAlbumFilter == 'Todas',
+                    colors: RetroThemeColors.of(ctrl.isDarkMode),
                     onTap: () =>
                         setState(() => _selectedAlbumFilter = 'Todas'),
                   ),
@@ -451,6 +456,7 @@ class _LibraryPanelState extends State<LibraryPanel>
                     _FilterChipPill(
                       label: album,
                       selected: _selectedAlbumFilter == album,
+                      colors: RetroThemeColors.of(ctrl.isDarkMode),
                       onTap: () =>
                           setState(() => _selectedAlbumFilter = album),
                     ),
@@ -469,28 +475,30 @@ class _LibraryPanelState extends State<LibraryPanel>
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.library_music_rounded,
                           size: 42,
-                          color: Color(0xFF434A59),
+                          color: RetroThemeColors.of(ctrl.isDarkMode).textMuted,
                         ),
                         const SizedBox(height: 10),
                         Text(
                           ctrl.localTracks.isEmpty
                               ? 'Tu biblioteca musical está vacía'
                               : 'Sin coincidencias para tu filtro',
-                          style: const TextStyle(
-                            color: Color(0xFFD0D6E2),
+                          style: TextStyle(
+                            color: RetroThemeColors.of(ctrl.isDarkMode)
+                                .textPrimary,
                             fontWeight: FontWeight.w700,
                             fontSize: 14,
                           ),
                         ),
                         const SizedBox(height: 6),
-                        const Text(
+                        Text(
                           'Toca "Carpeta (recursivo)" para elegir la carpeta donde guardas tu música y escanear automáticamente todas sus subcarpetas.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: Color(0xFF7D8596),
+                            color:
+                                RetroThemeColors.of(ctrl.isDarkMode).textMuted,
                             fontSize: 12,
                           ),
                         ),
@@ -506,6 +514,7 @@ class _LibraryPanelState extends State<LibraryPanel>
                     final item = filtered[idx];
                     return _AudioTile(
                       item: item,
+                      colors: RetroThemeColors.of(ctrl.isDarkMode),
                       isActive: ctrl.currentItem?.id == item.id,
                       isPlaying:
                           ctrl.currentItem?.id == item.id && ctrl.isPlaying,
@@ -571,11 +580,12 @@ class _LibraryPanelState extends State<LibraryPanel>
               return _FilterChipPill(
                 label: '$g ($count)',
                 selected: _selectedRadioGenre == g,
+                colors: RetroThemeColors.of(ctrl.isDarkMode),
                 accentColor: g == 'Metal'
                     ? const Color(0xFFE94B3C)
                     : (g == 'Rock'
-                        ? const Color(0xFFF5B942)
-                        : const Color(0xFF00E5FF)),
+                        ? RetroThemeColors.of(ctrl.isDarkMode).accent
+                        : const Color(0xFF00A8CC)),
                 onTap: () => setState(() => _selectedRadioGenre = g),
               );
             },
@@ -593,6 +603,7 @@ class _LibraryPanelState extends State<LibraryPanel>
               final station = filteredStations[idx];
               return _AudioTile(
                 item: station,
+                colors: RetroThemeColors.of(ctrl.isDarkMode),
                 isActive: ctrl.currentItem?.id == station.id,
                 isPlaying:
                     ctrl.currentItem?.id == station.id && ctrl.isPlaying,
@@ -611,6 +622,7 @@ class _LibraryPanelState extends State<LibraryPanel>
   }
 
   Widget _buildSkinsTab(AudioController ctrl) {
+    final c = RetroThemeColors.of(ctrl.isDarkMode);
     return GridView.builder(
       padding: const EdgeInsets.all(12),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -633,13 +645,11 @@ class _LibraryPanelState extends State<LibraryPanel>
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
               color: selected
-                  ? const Color(0xFF222733)
-                  : const Color(0xFF101318),
+                  ? c.accent.withValues(alpha: c.isDark ? 0.14 : 0.10)
+                  : c.surfaceInput,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: selected
-                    ? skin.labelAccent
-                    : const Color(0xFF2A2F3B),
+                color: selected ? skin.labelAccent : c.surfaceBorder,
                 width: selected ? 2.0 : 1.0,
               ),
             ),
@@ -671,8 +681,8 @@ class _LibraryPanelState extends State<LibraryPanel>
                   skin.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Color(0xFFF2F4F8),
+                  style: TextStyle(
+                    color: c.textPrimary,
                     fontWeight: FontWeight.w800,
                     fontSize: 12,
                   ),
@@ -681,8 +691,8 @@ class _LibraryPanelState extends State<LibraryPanel>
                   skin.subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Color(0xFF8C94A6),
+                  style: TextStyle(
+                    color: c.textMuted,
                     fontSize: 10.5,
                   ),
                 ),
@@ -698,35 +708,38 @@ class _LibraryPanelState extends State<LibraryPanel>
 class _FilterChipPill extends StatelessWidget {
   final String label;
   final bool selected;
-  final Color accentColor;
+  final RetroThemeColors colors;
+  final Color? accentColor;
   final VoidCallback onTap;
 
   const _FilterChipPill({
     required this.label,
     required this.selected,
-    this.accentColor = const Color(0xFFF5B942),
+    required this.colors,
+    this.accentColor,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final activeCol = accentColor ?? colors.accent;
     return GestureDetector(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: selected
-              ? accentColor.withValues(alpha: 0.2)
-              : const Color(0xFF101318),
+              ? activeCol.withValues(alpha: 0.18)
+              : colors.surfaceInput,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: selected ? accentColor : const Color(0xFF2C313E),
+            color: selected ? activeCol : colors.surfaceBorder,
           ),
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: selected ? accentColor : const Color(0xFF9EA6B8),
+            color: selected ? activeCol : colors.textSecondary,
             fontSize: 11,
             fontWeight: FontWeight.w800,
           ),
@@ -738,6 +751,7 @@ class _FilterChipPill extends StatelessWidget {
 
 class _AudioTile extends StatelessWidget {
   final AudioItem item;
+  final RetroThemeColors colors;
   final bool isActive;
   final bool isPlaying;
   final String? badgeText;
@@ -746,6 +760,7 @@ class _AudioTile extends StatelessWidget {
 
   const _AudioTile({
     required this.item,
+    required this.colors,
     required this.isActive,
     required this.isPlaying,
     this.badgeText,
@@ -760,7 +775,9 @@ class _AudioTile extends StatelessWidget {
         : CassetteSkin.presets.first;
 
     return Material(
-      color: isActive ? const Color(0xFF222733) : const Color(0xFF101318),
+      color: isActive
+          ? colors.accent.withValues(alpha: colors.isDark ? 0.14 : 0.10)
+          : colors.surfaceInput,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
@@ -771,8 +788,8 @@ class _AudioTile extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: isActive
-                  ? const Color(0xFFF5B942).withValues(alpha: 0.7)
-                  : const Color(0xFF242934),
+                  ? colors.accent.withValues(alpha: 0.75)
+                  : colors.surfaceBorder,
             ),
           ),
           child: Row(
@@ -793,7 +810,7 @@ class _AudioTile extends StatelessWidget {
                       : (item.isStream
                           ? Icons.radio_rounded
                           : Icons.audiotrack_rounded),
-                  color: isActive ? const Color(0xFFF5B942) : skin.labelAccent,
+                  color: isActive ? colors.accent : skin.labelAccent,
                   size: 18,
                 ),
               ),
@@ -811,8 +828,8 @@ class _AudioTile extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: isActive
-                                  ? const Color(0xFFF5B942)
-                                  : const Color(0xFFEDF1F7),
+                                  ? colors.accent
+                                  : colors.textPrimary,
                               fontWeight: FontWeight.w700,
                               fontSize: 13,
                             ),
@@ -827,16 +844,17 @@ class _AudioTile extends StatelessWidget {
                             ),
                             decoration: BoxDecoration(
                               color: badgeText == 'METAL'
-                                  ? const Color(0xFF331619)
-                                  : const Color(0xFF1D222D),
+                                  ? const Color(0xFFE53935)
+                                      .withValues(alpha: 0.18)
+                                  : colors.accent.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(5),
                             ),
                             child: Text(
                               badgeText!,
                               style: TextStyle(
                                 color: badgeText == 'METAL'
-                                    ? const Color(0xFFFF6B6B)
-                                    : const Color(0xFFF5B942),
+                                    ? const Color(0xFFE53935)
+                                    : colors.accent,
                                 fontSize: 8.5,
                                 fontWeight: FontWeight.w900,
                               ),
@@ -850,8 +868,8 @@ class _AudioTile extends StatelessWidget {
                       item.subtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFF8C94A6),
+                      style: TextStyle(
+                        color: colors.textMuted,
                         fontSize: 11,
                       ),
                     ),
@@ -861,9 +879,9 @@ class _AudioTile extends StatelessWidget {
               IconButton(
                 tooltip: 'Eliminar',
                 visualDensity: VisualDensity.compact,
-                icon: const Icon(
+                icon: Icon(
                   Icons.delete_outline_rounded,
-                  color: Color(0xFF697285),
+                  color: colors.textMuted,
                   size: 18,
                 ),
                 onPressed: onDelete,
