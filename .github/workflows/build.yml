@@ -3,7 +3,12 @@ name: Build RetroTape (Android, Windows & Linux)
 on:
   push:
     branches: [ main ]
+    tags:
+      - 'v*'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   analyze_and_test:
@@ -27,7 +32,7 @@ jobs:
         run: flutter test
 
   build_android:
-    name: Build Android APK
+    name: Build Android APKs
     needs: analyze_and_test
     runs-on: ubuntu-latest
     steps:
@@ -49,21 +54,29 @@ jobs:
           git checkout -- pubspec.yaml lib/ test/ analysis_options.yaml README.md
           python3 .github/scripts/configure_platforms.py
 
-      - name: Build release APK
+      - name: Build universal & arm64-v8a release APKs
         run: |
           flutter pub get
           flutter build apk --release
-
-      - name: Prepare APK artifact
-        run: |
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk dist/RetroTape-android-release.apk
+          cp build/app/outputs/flutter-apk/app-release.apk dist/RetroTape-android-universal.apk
+          flutter build apk --release --split-per-abi
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/RetroTape-android-arm64-v8a.apk
+          ls -lh dist/
 
-      - name: Upload Android APK
+      - name: Verify APK signature
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs dist/RetroTape-android-arm64-v8a.apk
+            "$APKSIGNER" verify --print-certs dist/RetroTape-android-universal.apk
+          fi
+
+      - name: Upload Android APKs
         uses: actions/upload-artifact@v4
         with:
-          name: retrotape-android-apk
-          path: dist/RetroTape-android-release.apk
+          name: retrotape-android-apks
+          path: dist/*.apk
           retention-days: 30
 
   build_windows:
@@ -85,16 +98,20 @@ jobs:
           git checkout -- pubspec.yaml lib/ test/ analysis_options.yaml README.md
           python .github/scripts/configure_platforms.py
 
-      - name: Build Windows release
+      - name: Build Windows release & package zip
+        shell: pwsh
         run: |
           flutter pub get
           flutter build windows --release
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path "build/windows/x64/runner/Release/*" -DestinationPath "dist/RetroTape-windows-x64.zip" -Force
+          Get-ChildItem dist
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
         with:
           name: retrotape-windows-x64
-          path: build/windows/x64/runner/Release/
+          path: dist/RetroTape-windows-x64.zip
           retention-days: 30
 
   build_linux:
@@ -120,14 +137,63 @@ jobs:
           git checkout -- pubspec.yaml lib/ test/ analysis_options.yaml README.md
           python3 .github/scripts/configure_platforms.py
 
-      - name: Build Linux release
+      - name: Build Linux release & package tar.gz
         run: |
           flutter pub get
           flutter build linux --release
+          mkdir -p dist
+          tar -czf dist/RetroTape-linux-x64.tar.gz -C build/linux/x64/release/bundle .
+          ls -lh dist/
 
       - name: Upload Linux build
         uses: actions/upload-artifact@v4
         with:
           name: retrotape-linux-x64
-          path: build/linux/x64/release/bundle/
+          path: dist/RetroTape-linux-x64.tar.gz
           retention-days: 30
+
+  publish_release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build_android, build_windows, build_linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh release-assets/
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat << 'EOF' > release-notes.md
+          ## RetroTape 📼 — Reproductor de música retro con cassettes
+
+          ### Descargas directas
+          - **Android (recomendado, teléfonos modernos 64-bit):** `RetroTape-android-arm64-v8a.apk` *(más ligero)*
+          - **Android (universal, cualquier arquitectura):** `RetroTape-android-universal.apk`
+          - **Windows x64 (portátil):** `RetroTape-windows-x64.zip` *(descomprimir y ejecutar `retrotape.exe`)*
+          - **Linux x64 (portátil):** `RetroTape-linux-x64.tar.gz` *(requiere `libmpv` instalado)*
+
+          ### Novedades incluidas
+          - 4 diseños de cassette intercambiables (*TDK D-90 Clásico*, *Maxell XL-II Cromado*, *Clear Smoke '90s* y *Synthwave Neón '84*)
+          - Carretes con física realista de cinta y cambio de Lado A / Lado B
+          - Medidor VU estéreo dual (agujas analógicas retro y barras LED con pico)
+          - Botones mecánicos con sonidos WAV integrados (silenciables)
+          - Reproducción de música local (`MP3`, `FLAC`, `WAV`, `OGG`, `M4A`, `AAC`, `OPUS`) + emisoras online por URL
+          EOF
+
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber --repo "${{ github.repository }}"
+          else
+            gh release create "$TAG" release-assets/* \
+              --repo "${{ github.repository }}" \
+              --title "RetroTape $TAG" \
+              --notes-file release-notes.md
+          fi
