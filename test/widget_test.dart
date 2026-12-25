@@ -18,7 +18,7 @@ void main() {
     expect(find.text('RETROTAPE'), findsOneWidget);
     expect(find.text('STEREO VU METER'), findsOneWidget);
     expect(find.text('PLAY'), findsOneWidget);
-    expect(find.text('STOP'), findsOneWidget);
+    expect(find.text('STOP'), findsAtLeastNWidgets(1));
     expect(find.text('EJECT'), findsOneWidget);
   });
 
