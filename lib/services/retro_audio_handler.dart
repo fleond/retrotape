@@ -27,8 +27,8 @@ class RetroTapeAudioHandler extends BaseAudioHandler
         controls: [
           MediaControl.skipToPrevious,
           MediaControl.play,
-          MediaControl.stop,
           MediaControl.skipToNext,
+          MediaControl.stop,
         ],
         systemActions: const {
           MediaAction.seek,
@@ -39,7 +39,7 @@ class RetroTapeAudioHandler extends BaseAudioHandler
           MediaAction.skipToNext,
           MediaAction.skipToPrevious,
         },
-        androidCompactActionIndices: const [0, 1, 3],
+        androidCompactActionIndices: const [0, 1, 2],
         processingState: AudioProcessingState.idle,
         playing: false,
       ),
@@ -83,8 +83,8 @@ class RetroTapeAudioHandler extends BaseAudioHandler
         controls: [
           MediaControl.skipToPrevious,
           if (isPlaying) MediaControl.pause else MediaControl.play,
-          MediaControl.stop,
           MediaControl.skipToNext,
+          MediaControl.stop,
         ],
         systemActions: const {
           MediaAction.seek,
@@ -95,7 +95,7 @@ class RetroTapeAudioHandler extends BaseAudioHandler
           MediaAction.skipToNext,
           MediaAction.skipToPrevious,
         },
-        androidCompactActionIndices: const [0, 1, 3],
+        androidCompactActionIndices: const [0, 1, 2],
         processingState: procState,
         playing: isPlaying,
         queueIndex: item != null ? 0 : null,

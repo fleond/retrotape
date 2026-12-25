@@ -91,9 +91,10 @@ jobs:
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/RetroTape-android-arm64-v8a.apk
           ls -lh dist/
 
-      - name: Verify persistent release APK signature
+      - name: Verify persistent release APK signature & notification resources
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
           if [ -z "$APKSIGNER" ]; then
             echo "ERROR: apksigner not found"
             exit 1
@@ -103,6 +104,12 @@ jobs:
           echo "$CERTS" | grep -q "CN=RetroTape"
           "$APKSIGNER" verify --print-certs dist/RetroTape-android-universal.apk | grep -q "CN=RetroTape"
           echo "Verified: both APKs are signed with persistent RetroTape release certificate."
+          if [ -n "$AAPT2" ]; then
+            echo "=== Verifying ic_stat_cassette & AudioService inside arm64-v8a APK ==="
+            "$AAPT2" dump resources dist/RetroTape-android-arm64-v8a.apk | grep -q "drawable/ic_stat_cassette"
+            echo "OK: drawable/ic_stat_cassette is present inside release APK!"
+            "$AAPT2" dump xmltree dist/RetroTape-android-arm64-v8a.apk --file AndroidManifest.xml | grep -E "AudioService|MediaBrowserService|FOREGROUND_SERVICE_MEDIA_PLAYBACK|POST_NOTIFICATIONS|automotive_app_desc"
+          fi
 
       - name: Clean temporary keystore files
         if: always()
@@ -218,9 +225,9 @@ jobs:
           - **Linux x64 (portátil):** `RetroTape-linux-x64.tar.gz` *(requiere `libmpv` instalado)*
 
           ### Novedades en esta versión
-          - **Controles en notificaciones, Isla Dinámica y pantalla bloqueada (Android 13–16):** solicitud automática del permiso `POST_NOTIFICATIONS`, ícono vectorial monocromático de cassette (`ic_stat_cassette`), servicio multimedia persistente (`MediaSession`) y sincronización en vivo de título, artista y progreso.
-          - **Nuevo Modo Walkman WM-EX610:** rediseño fiel en aluminio anodizado azul cobalto metálico con lateral derecho plateado cepillado, ventana rectangular ahumada con carretes cromados giratorios, LED `BATT` + indicador azul, emblema `WALKMAN WM-EX610` y botones físicos inferiores (`●`, `|<<`, `▶`, `>>|`, `■` y deslizador `REW / FF`).
-          - **Actualización directa sobre `v1.1.1` / `v1.2.0`:** firmado con el mismo certificado oficial `CN=RetroTape` sin perder tu biblioteca, emisoras ni letras guardadas.
+          - **Corrección definitiva de controles en notificaciones, Isla Dinámica y pantalla bloqueada (Android 13–16):** protegido `drawable/ic_stat_cassette` contra el recorte de recursos de R8 en builds release (`res/raw/keep.xml` + referencia estática + verificación automática con `aapt2`), nuevo canal limpio `com.fleond.retrotape.playback.v2` y controles compactos contiguos (`Anterior`, `Play/Pausa`, `Siguiente`).
+          - **Modo Walkman WM-EX610** en aluminio azul cobalto metálico con lateral plateado, ventana de carretes cromados y botones físicos inferiores.
+          - **Actualización directa sobre `v1.1.1` / `v1.2.x`:** firmado con tu certificado oficial `CN=RetroTape` sin perder datos.
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then

@@ -79,12 +79,14 @@ class AudioController extends ChangeNotifier {
     LyricsService? lyricsService,
     RetroTapeAudioHandler? audioHandler,
     bool enableAudioEngine = true,
+    String? initialStatusMessage,
   })  : _storage = storage ?? StorageService(),
         _scanner = scanner ?? LibraryScanner(),
         _permissions = permissions ?? PermissionService(),
         _lyricsService = lyricsService ?? LyricsService(),
         _audioHandler = audioHandler,
         _enableAudioEngine = enableAudioEngine,
+        _statusMessage = initialStatusMessage,
         _sfx = sfx ?? SfxService(enableAudioEngine: enableAudioEngine) {
     _bindAudioHandler();
     if (_enableAudioEngine) {

@@ -121,6 +121,9 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Keep monochrome notification icon & automotive descriptor from R8 resource shrinking
+        val keptNotifIcon = R.drawable.ic_stat_cassette
+        if (keptNotifIcon == 0) return
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -227,6 +230,9 @@ ANDROID_AUTO_COMPONENTS = """
             tools:ignore="Instantiatable">
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </service>
 
@@ -389,6 +395,17 @@ def configure_android() -> None:
         encoding="utf-8",
     )
     print("Created monochrome drawable/ic_stat_cassette.xml notification icon")
+
+    # Prevent R8/AAPT2 resource shrinker from stripping dynamically-loaded icons
+    raw_dir = Path("android/app/src/main/res/raw")
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    (raw_dir / "keep.xml").write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<resources xmlns:tools="http://schemas.android.com/tools"\n'
+        '    tools:keep="@drawable/ic_stat_cassette,@xml/automotive_app_desc,@mipmap/ic_launcher" />\n',
+        encoding="utf-8",
+    )
+    print("Created res/raw/keep.xml to protect notification resources from R8")
 
     configure_android_gradle_signing()
 

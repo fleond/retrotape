@@ -12,13 +12,14 @@ Future<void> main() async {
   MediaKit.ensureInitialized();
 
   RetroTapeAudioHandler? audioHandler;
+  String? audioServiceError;
   if (!kIsWeb && Platform.isAndroid) {
     try {
       audioHandler = await AudioService.init(
         builder: () => RetroTapeAudioHandler(),
         config: const AudioServiceConfig(
-          androidNotificationChannelId: 'com.fleond.retrotape.media',
-          androidNotificationChannelName: 'RetroTape Reproductor',
+          androidNotificationChannelId: 'com.fleond.retrotape.playback.v2',
+          androidNotificationChannelName: 'Reproducción RetroTape',
           androidNotificationChannelDescription:
               'Controles de reproducción en notificaciones, isla y pantalla bloqueada',
           androidNotificationIcon: 'drawable/ic_stat_cassette',
@@ -28,22 +29,30 @@ Future<void> main() async {
           androidShowNotificationBadge: true,
         ),
       );
-    } catch (_) {
+    } catch (e) {
       audioHandler = null;
+      audioServiceError = 'AudioService: $e';
     }
   }
 
-  runApp(RetroTapeApp(audioHandler: audioHandler));
+  runApp(
+    RetroTapeApp(
+      audioHandler: audioHandler,
+      initialWarning: audioServiceError,
+    ),
+  );
 }
 
 class RetroTapeApp extends StatefulWidget {
   final bool enableAudioEngine;
   final RetroTapeAudioHandler? audioHandler;
+  final String? initialWarning;
 
   const RetroTapeApp({
     super.key,
     this.enableAudioEngine = true,
     this.audioHandler,
+    this.initialWarning,
   });
 
   @override
@@ -59,6 +68,7 @@ class _RetroTapeAppState extends State<RetroTapeApp> {
     _controller = AudioController(
       audioHandler: widget.audioHandler,
       enableAudioEngine: widget.enableAudioEngine,
+      initialStatusMessage: widget.initialWarning,
     );
   }
 
