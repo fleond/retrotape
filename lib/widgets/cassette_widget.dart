@@ -5,6 +5,10 @@ import '../models/cassette_skin.dart';
 import '../services/audio_controller.dart';
 import 'cassette_painter.dart';
 
+class _ReelRepaintNotifier extends ChangeNotifier {
+  void notify() => notifyListeners();
+}
+
 class CassetteWidget extends StatefulWidget {
   final CassetteSkin skin;
   final String title;
@@ -36,18 +40,54 @@ class CassetteWidget extends StatefulWidget {
 }
 
 class _CassetteWidgetState extends State<CassetteWidget>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final Ticker _ticker;
+  final _ReelRepaintNotifier _repaint = _ReelRepaintNotifier();
   Duration _lastElapsed = Duration.zero;
+  Duration _lastPaintElapsed = Duration.zero;
   double _leftAngle = 0.0;
   double _rightAngle = 0.0;
   double _currentLinearSpeed = 0.0;
   double _streamPhase = 0.0;
+  bool _isAppResumed = true;
+
+  bool get _wantsMotion =>
+      widget.transportMode == TapeTransportMode.playing ||
+      widget.transportMode == TapeTransportMode.fastForward ||
+      widget.transportMode == TapeTransportMode.rewind;
 
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker(_onTick)..start();
+    WidgetsBinding.instance.addObserver(this);
+    _ticker = createTicker(_onTick);
+    _syncTickerState();
+  }
+
+  @override
+  void didUpdateWidget(covariant CassetteWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncTickerState();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isAppResumed = state == AppLifecycleState.resumed;
+    _syncTickerState();
+  }
+
+  void _syncTickerState() {
+    final shouldRun =
+        _isAppResumed && (_wantsMotion || _currentLinearSpeed.abs() > 0.002);
+    if (shouldRun && !_ticker.isActive) {
+      _lastElapsed = Duration.zero;
+      _lastPaintElapsed = Duration.zero;
+      _ticker.start();
+    } else if (!shouldRun && _ticker.isActive) {
+      _ticker.stop();
+      _lastElapsed = Duration.zero;
+      _lastPaintElapsed = Duration.zero;
+    }
   }
 
   void _onTick(Duration elapsed) {
@@ -71,6 +111,7 @@ class _CassetteWidgetState extends State<CassetteWidget>
 
     if (_currentLinearSpeed.abs() < 0.002 && targetSpeed == 0.0) {
       _currentLinearSpeed = 0.0;
+      _ticker.stop();
       return;
     }
 
@@ -80,18 +121,27 @@ class _CassetteWidgetState extends State<CassetteWidget>
 
     final effectiveProgress = _effectiveProgress();
 
-    // Conserved area radii (normalized 1.0 to 2.2) so angular velocity matches real tape physics:
-    // smaller spool spins faster, larger spool spins slower.
+    // Conserved area radii (normalized 1.0 to 2.15) so angular velocity matches real tape physics.
     const minR = 1.0;
     const maxR = 2.15;
-    final leftR = sqrt(minR * minR + (1.0 - effectiveProgress) * (maxR * maxR - minR * minR));
-    final rightR = sqrt(minR * minR + effectiveProgress * (maxR * maxR - minR * minR));
+    final leftR =
+        sqrt(minR * minR + (1.0 - effectiveProgress) * (maxR * maxR - minR * minR));
+    final rightR =
+        sqrt(minR * minR + effectiveProgress * (maxR * maxR - minR * minR));
 
     const baseRadPerSec = 3.2;
-    setState(() {
-      _leftAngle = (_leftAngle + (baseRadPerSec * _currentLinearSpeed / leftR) * dt) % (pi * 2);
-      _rightAngle = (_rightAngle + (baseRadPerSec * _currentLinearSpeed / rightR) * dt) % (pi * 2);
-    });
+    _leftAngle =
+        (_leftAngle + (baseRadPerSec * _currentLinearSpeed / leftR) * dt) %
+            (pi * 2);
+    _rightAngle =
+        (_rightAngle + (baseRadPerSec * _currentLinearSpeed / rightR) * dt) %
+            (pi * 2);
+
+    // Cap GPU repaints to ~30 FPS (33 ms) — smooth reel spin with 75% less GPU load on 120Hz phones.
+    if ((elapsed - _lastPaintElapsed).inMilliseconds >= 33) {
+      _lastPaintElapsed = elapsed;
+      _repaint.notify();
+    }
   }
 
   double _effectiveProgress() {
@@ -101,15 +151,15 @@ class _CassetteWidgetState extends State<CassetteWidget>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _ticker.dispose();
+    _repaint.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isPlaying = widget.transportMode == TapeTransportMode.playing ||
-        widget.transportMode == TapeTransportMode.fastForward ||
-        widget.transportMode == TapeTransportMode.rewind;
+    final isPlaying = _wantsMotion;
 
     return GestureDetector(
       onDoubleTap: widget.onTapFlip,
@@ -136,25 +186,32 @@ class _CassetteWidgetState extends State<CassetteWidget>
               ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: widget.isDark ? 0.55 : 0.18),
+                  color: Colors.black
+                      .withValues(alpha: widget.isDark ? 0.55 : 0.18),
                   blurRadius: 14,
                   offset: const Offset(0, 6),
                 ),
               ],
             ),
-            child: AspectRatio(
-              aspectRatio: 1.58,
-              child: CustomPaint(
-                painter: CassettePainter(
-                  skin: widget.skin,
-                  title: widget.title,
-                  subtitle: widget.subtitle,
-                  isSideB: widget.isSideB,
-                  isStream: widget.isStream,
-                  progress: _effectiveProgress(),
-                  leftReelAngle: _leftAngle,
-                  rightReelAngle: _rightAngle,
-                  isPlaying: isPlaying,
+            child: RepaintBoundary(
+              child: AspectRatio(
+                aspectRatio: 1.58,
+                child: CustomPaint(
+                  painter: CassettePainter(
+                    skin: widget.skin,
+                    title: widget.title,
+                    subtitle: widget.subtitle,
+                    isSideB: widget.isSideB,
+                    isStream: widget.isStream,
+                    progress: _effectiveProgress(),
+                    leftReelAngle: _leftAngle,
+                    rightReelAngle: _rightAngle,
+                    isPlaying: isPlaying,
+                    progressGetter: _effectiveProgress,
+                    leftAngleGetter: () => _leftAngle,
+                    rightAngleGetter: () => _rightAngle,
+                    repaint: _repaint,
+                  ),
                 ),
               ),
             ),

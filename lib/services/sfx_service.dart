@@ -17,21 +17,26 @@ class SfxService {
   final bool _enableAudioEngine;
 
   SfxService({bool enableAudioEngine = true})
-      : _enableAudioEngine = enableAudioEngine {
-    if (_enableAudioEngine) {
-      try {
-        _sfxPlayer = Player();
-        _sfxPlayer?.setVolume(72.0);
-      } catch (_) {
-        _sfxPlayer = null;
-      }
+      : _enableAudioEngine = enableAudioEngine;
+
+  Player? _ensurePlayer() {
+    if (!_enableAudioEngine || !enabled) return null;
+    if (_sfxPlayer != null) return _sfxPlayer;
+    try {
+      _sfxPlayer = Player();
+      _sfxPlayer?.setVolume(72.0);
+    } catch (_) {
+      _sfxPlayer = null;
     }
+    return _sfxPlayer;
   }
 
   Future<void> play(MechanicalSound sound) async {
-    if (!enabled || _sfxPlayer == null) return;
+    if (!enabled || !_enableAudioEngine) return;
+    final player = _ensurePlayer();
+    if (player == null) return;
     try {
-      await _sfxPlayer!.open(Media(sound.assetUri), play: true);
+      await player.open(Media(sound.assetUri), play: true);
     } catch (_) {
       // Non-fatal: keep main audio playback uninterrupted.
     }

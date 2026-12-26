@@ -21,23 +21,60 @@ class WalkmanScreen extends StatefulWidget {
   State<WalkmanScreen> createState() => _WalkmanScreenState();
 }
 
+class _WalkmanReelNotifier extends ChangeNotifier {
+  void notify() => notifyListeners();
+}
+
 class _WalkmanScreenState extends State<WalkmanScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final Ticker _ticker;
+  final _WalkmanReelNotifier _reelRepaint = _WalkmanReelNotifier();
   Duration _lastElapsed = Duration.zero;
+  Duration _lastPaintElapsed = Duration.zero;
   double _leftAngle = 0.0;
   double _rightAngle = 0.0;
   double _currentLinearSpeed = 0.0;
   double _streamPhase = 0.0;
+  bool _isAppResumed = true;
 
   bool _rotateToLandscape = true;
   bool _showOverlayTools = true;
 
+  bool get _wantsMotion {
+    final mode = widget.controller.transportMode;
+    return mode == TapeTransportMode.playing ||
+        mode == TapeTransportMode.fastForward ||
+        mode == TapeTransportMode.rewind;
+  }
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.controller.addListener(_syncTickerState);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    _ticker = createTicker(_onTick)..start();
+    _ticker = createTicker(_onTick);
+    _syncTickerState();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isAppResumed = state == AppLifecycleState.resumed;
+    _syncTickerState();
+  }
+
+  void _syncTickerState() {
+    final shouldRun =
+        _isAppResumed && (_wantsMotion || _currentLinearSpeed.abs() > 0.002);
+    if (shouldRun && !_ticker.isActive) {
+      _lastElapsed = Duration.zero;
+      _lastPaintElapsed = Duration.zero;
+      _ticker.start();
+    } else if (!shouldRun && _ticker.isActive) {
+      _ticker.stop();
+      _lastElapsed = Duration.zero;
+      _lastPaintElapsed = Duration.zero;
+    }
   }
 
   void _onTick(Duration elapsed) {
@@ -61,6 +98,7 @@ class _WalkmanScreenState extends State<WalkmanScreen>
 
     if (_currentLinearSpeed.abs() < 0.002 && targetSpeed == 0.0) {
       _currentLinearSpeed = 0.0;
+      _ticker.stop();
       return;
     }
 
@@ -76,15 +114,17 @@ class _WalkmanScreenState extends State<WalkmanScreen>
     final rightR = sqrt(minR * minR + p * (maxR * maxR - minR * minR));
 
     const baseRadPerSec = 3.2;
-    if (mounted) {
-      setState(() {
-        _leftAngle =
-            (_leftAngle + (baseRadPerSec * _currentLinearSpeed / leftR) * dt) %
-                (pi * 2);
-        _rightAngle = (_rightAngle +
-                (baseRadPerSec * _currentLinearSpeed / rightR) * dt) %
+    _leftAngle =
+        (_leftAngle + (baseRadPerSec * _currentLinearSpeed / leftR) * dt) %
             (pi * 2);
-      });
+    _rightAngle =
+        (_rightAngle + (baseRadPerSec * _currentLinearSpeed / rightR) * dt) %
+            (pi * 2);
+
+    // Cap GPU repaints to ~30 FPS without rebuilding the whole Walkman widget tree.
+    if ((elapsed - _lastPaintElapsed).inMilliseconds >= 33) {
+      _lastPaintElapsed = elapsed;
+      _reelRepaint.notify();
     }
   }
 
@@ -105,7 +145,10 @@ class _WalkmanScreenState extends State<WalkmanScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.controller.removeListener(_syncTickerState);
     _ticker.dispose();
+    _reelRepaint.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
@@ -444,16 +487,22 @@ class _WalkmanScreenState extends State<WalkmanScreen>
                                           ),
                                         ],
                                       ),
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(8),
-                                        child: CustomPaint(
-                                          painter: _WalkmanWindowPainter(
-                                            skin: ctrl.currentSkin,
-                                            isSideB: ctrl.isSideB,
-                                            isStream: isStream,
-                                            progress: _effectiveProgress(),
-                                            leftReelAngle: _leftAngle,
-                                            rightReelAngle: _rightAngle,
+                                      child: RepaintBoundary(
+                                        child: ClipRRect(
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          child: CustomPaint(
+                                            painter: _WalkmanWindowPainter(
+                                              skin: ctrl.currentSkin,
+                                              isSideB: ctrl.isSideB,
+                                              isStream: isStream,
+                                              progressGetter:
+                                                  _effectiveProgress,
+                                              leftAngleGetter: () => _leftAngle,
+                                              rightAngleGetter: () =>
+                                                  _rightAngle,
+                                              repaint: _reelRepaint,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -650,17 +699,18 @@ class _WalkmanWindowPainter extends CustomPainter {
   final CassetteSkin skin;
   final bool isSideB;
   final bool isStream;
-  final double progress;
-  final double leftReelAngle;
-  final double rightReelAngle;
+  final double Function() progressGetter;
+  final double Function() leftAngleGetter;
+  final double Function() rightAngleGetter;
 
   const _WalkmanWindowPainter({
     required this.skin,
     required this.isSideB,
     required this.isStream,
-    required this.progress,
-    required this.leftReelAngle,
-    required this.rightReelAngle,
+    required this.progressGetter,
+    required this.leftAngleGetter,
+    required this.rightAngleGetter,
+    super.repaint,
   });
 
   @override
@@ -702,7 +752,7 @@ class _WalkmanWindowPainter extends CustomPainter {
     final minTapeR = hubRadius * 1.18;
     final maxTapeR = h * 0.86;
 
-    final p = progress.clamp(0.0, 1.0);
+    final p = progressGetter().clamp(0.0, 1.0);
     final leftTapeR = sqrt(
       minTapeR * minTapeR + (1.0 - p) * (maxTapeR * maxTapeR - minTapeR * minTapeR),
     );
@@ -715,8 +765,8 @@ class _WalkmanWindowPainter extends CustomPainter {
     _drawTapePack(canvas, rightCenter, rightTapeR, hubRadius);
 
     // Metallic chrome / skin-tinted spinning hubs
-    _drawChromeHub(canvas, leftCenter, hubRadius, leftReelAngle);
-    _drawChromeHub(canvas, rightCenter, hubRadius, rightReelAngle);
+    _drawChromeHub(canvas, leftCenter, hubRadius, leftAngleGetter());
+    _drawChromeHub(canvas, rightCenter, hubRadius, rightAngleGetter());
 
     // Subtle dark smoked glass tint + authentic cassette markings printed on tape
     _paintCenteredLabel(
@@ -953,10 +1003,7 @@ class _WalkmanWindowPainter extends CustomPainter {
   bool shouldRepaint(covariant _WalkmanWindowPainter old) {
     return old.skin.id != skin.id ||
         old.isSideB != isSideB ||
-        old.isStream != isStream ||
-        (old.progress - progress).abs() > 0.0005 ||
-        (old.leftReelAngle - leftReelAngle).abs() > 0.002 ||
-        (old.rightReelAngle - rightReelAngle).abs() > 0.002;
+        old.isStream != isStream;
   }
 }
 

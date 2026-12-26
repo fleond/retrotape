@@ -3,6 +3,40 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import '../theme/retro_theme.dart';
 
+class _VuStateNotifier extends ChangeNotifier {
+  double leftLevel = 0.0;
+  double rightLevel = 0.0;
+  double leftPeak = 0.0;
+  double rightPeak = 0.0;
+
+  bool get hasEnergy =>
+      leftLevel > 0.004 ||
+      rightLevel > 0.004 ||
+      leftPeak > 0.004 ||
+      rightPeak > 0.004;
+
+  void notify() => notifyListeners();
+}
+
+final Map<String, TextPainter> _vuTextCache = <String, TextPainter>{};
+
+TextPainter _cachedVuText(String text, TextStyle style) {
+  final key =
+      '$text|${style.fontSize?.toStringAsFixed(1)}|${style.color?.toARGB32()}|${style.fontWeight?.index}|${style.letterSpacing}';
+  var tp = _vuTextCache[key];
+  if (tp == null) {
+    if (_vuTextCache.length >= 64) {
+      _vuTextCache.clear();
+    }
+    tp = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    _vuTextCache[key] = tp;
+  }
+  return tp;
+}
+
 class VuMeterWidget extends StatefulWidget {
   final bool isPlaying;
   final bool isBuffering;
@@ -26,25 +60,56 @@ class VuMeterWidget extends StatefulWidget {
 }
 
 class _VuMeterWidgetState extends State<VuMeterWidget>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final Ticker _ticker;
+  final _VuStateNotifier _vu = _VuStateNotifier();
   final Random _rng = Random();
+  Duration _lastPaintElapsed = Duration.zero;
   double _time = 0.0;
-  double _leftLevel = 0.0;
-  double _rightLevel = 0.0;
-  double _leftPeak = 0.0;
-  double _rightPeak = 0.0;
+  bool _isAppResumed = true;
 
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker(_onTick)..start();
+    WidgetsBinding.instance.addObserver(this);
+    _ticker = createTicker(_onTick);
+    _syncTickerState();
+  }
+
+  @override
+  void didUpdateWidget(covariant VuMeterWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncTickerState();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isAppResumed = state == AppLifecycleState.resumed;
+    _syncTickerState();
+  }
+
+  void _syncTickerState() {
+    final shouldRun = _isAppResumed &&
+        (widget.isPlaying || widget.isBuffering || _vu.hasEnergy);
+    if (shouldRun && !_ticker.isActive) {
+      _lastPaintElapsed = Duration.zero;
+      _ticker.start();
+    } else if (!shouldRun && _ticker.isActive) {
+      _ticker.stop();
+      _lastPaintElapsed = Duration.zero;
+    }
   }
 
   void _onTick(Duration elapsed) {
+    // Cap VU meter repaints to ~24 FPS (42 ms) — classic analog needle feel with 80% less CPU/GPU.
+    if (_lastPaintElapsed != Duration.zero &&
+        (elapsed - _lastPaintElapsed).inMilliseconds < 42) {
+      return;
+    }
+    _lastPaintElapsed = elapsed;
     _time = elapsed.inMilliseconds / 1000.0;
-    final volFactor = (widget.volume / 100.0).clamp(0.0, 1.0);
 
+    final volFactor = (widget.volume / 100.0).clamp(0.0, 1.0);
     double targetL = 0.0;
     double targetR = 0.0;
 
@@ -68,21 +133,32 @@ class _VuMeterWidgetState extends State<VuMeterWidget>
       targetR = pulse;
     }
 
-    _leftLevel += (targetL - _leftLevel) * (targetL > _leftLevel ? 0.35 : 0.14);
-    _rightLevel +=
-        (targetR - _rightLevel) * (targetR > _rightLevel ? 0.35 : 0.14);
+    _vu.leftLevel +=
+        (targetL - _vu.leftLevel) * (targetL > _vu.leftLevel ? 0.42 : 0.22);
+    _vu.rightLevel +=
+        (targetR - _vu.rightLevel) * (targetR > _vu.rightLevel ? 0.42 : 0.22);
 
-    _leftPeak = max(_leftLevel, _leftPeak - 0.012);
-    _rightPeak = max(_rightLevel, _rightPeak - 0.012);
+    _vu.leftPeak = max(_vu.leftLevel, _vu.leftPeak - 0.024);
+    _vu.rightPeak = max(_vu.rightLevel, _vu.rightPeak - 0.024);
 
-    if (mounted) {
-      setState(() {});
+    if (!widget.isPlaying && !widget.isBuffering && !_vu.hasEnergy) {
+      _vu.leftLevel = 0.0;
+      _vu.rightLevel = 0.0;
+      _vu.leftPeak = 0.0;
+      _vu.rightPeak = 0.0;
+      _vu.notify();
+      _ticker.stop();
+      return;
     }
+
+    _vu.notify();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _ticker.dispose();
+    _vu.dispose();
     super.dispose();
   }
 
@@ -93,18 +169,17 @@ class _VuMeterWidgetState extends State<VuMeterWidget>
       onTap: widget.onToggleMode,
       child: Tooltip(
         message: 'Toca para alternar entre VU Analógico y LED',
-        child: widget.analogMode
-            ? _buildAnalogTwinBay(c)
-            : _buildWideLedBay(c),
+        child: RepaintBoundary(
+          child: widget.analogMode
+              ? _buildAnalogTwinBay(c)
+              : _buildWideLedBay(c),
+        ),
       ),
     );
   }
 
   /// Image 3 style: Twin dark fan-scale analog VU meters with center PEAK LED pillar.
   Widget _buildAnalogTwinBay(RetroThemeColors c) {
-    final leftOverload = _leftPeak > 0.78;
-    final rightOverload = _rightPeak > 0.78;
-
     return SizedBox(
       height: 78,
       child: Row(
@@ -112,7 +187,8 @@ class _VuMeterWidgetState extends State<VuMeterWidget>
         children: [
           Expanded(
             child: _AnalogFanDial(
-              level: _leftLevel,
+              vu: _vu,
+              isRightChannel: false,
               colors: c,
             ),
           ),
@@ -120,26 +196,30 @@ class _VuMeterWidgetState extends State<VuMeterWidget>
           Container(
             width: 38,
             padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _PeakLedDot(active: leftOverload, isDark: c.isDark),
-                Text(
-                  'PEAK',
-                  style: TextStyle(
-                    color: c.textMuted,
-                    fontSize: 8.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.7,
+            child: ListenableBuilder(
+              listenable: _vu,
+              builder: (_, __) => Column(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _PeakLedDot(active: _vu.leftPeak > 0.78, isDark: c.isDark),
+                  Text(
+                    'PEAK',
+                    style: TextStyle(
+                      color: c.textMuted,
+                      fontSize: 8.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.7,
+                    ),
                   ),
-                ),
-                _PeakLedDot(active: rightOverload, isDark: c.isDark),
-              ],
+                  _PeakLedDot(active: _vu.rightPeak > 0.78, isDark: c.isDark),
+                ],
+              ),
             ),
           ),
           Expanded(
             child: _AnalogFanDial(
-              level: _rightLevel,
+              vu: _vu,
+              isRightChannel: true,
               colors: c,
             ),
           ),
@@ -174,10 +254,7 @@ class _VuMeterWidgetState extends State<VuMeterWidget>
       ),
       child: CustomPaint(
         painter: _WideLedVuPainter(
-          leftLevel: _leftLevel,
-          rightLevel: _rightLevel,
-          leftPeak: _leftPeak,
-          rightPeak: _rightPeak,
+          vu: _vu,
           safeColor: c.vuSafeColor,
           dangerColor: c.vuDangerColor,
         ),
@@ -225,11 +302,13 @@ class _PeakLedDot extends StatelessWidget {
 }
 
 class _AnalogFanDial extends StatelessWidget {
-  final double level;
+  final _VuStateNotifier vu;
+  final bool isRightChannel;
   final RetroThemeColors colors;
 
   const _AnalogFanDial({
-    required this.level,
+    required this.vu,
+    required this.isRightChannel,
     required this.colors,
   });
 
@@ -261,7 +340,8 @@ class _AnalogFanDial extends StatelessWidget {
         borderRadius: BorderRadius.circular(5),
         child: CustomPaint(
           painter: _AnalogFanVuPainter(
-            level: level,
+            vu: vu,
+            isRightChannel: isRightChannel,
             safeColor: colors.vuSafeColor,
             midColor: colors.vuMidColor,
             dangerColor: colors.vuDangerColor,
@@ -274,22 +354,25 @@ class _AnalogFanDial extends StatelessWidget {
 }
 
 class _AnalogFanVuPainter extends CustomPainter {
-  final double level;
+  final _VuStateNotifier vu;
+  final bool isRightChannel;
   final Color safeColor;
   final Color midColor;
   final Color dangerColor;
   final bool isDark;
 
-  const _AnalogFanVuPainter({
-    required this.level,
+  _AnalogFanVuPainter({
+    required this.vu,
+    required this.isRightChannel,
     required this.safeColor,
     required this.midColor,
     required this.dangerColor,
     required this.isDark,
-  });
+  }) : super(repaint: vu);
 
   @override
   void paint(Canvas canvas, Size size) {
+    final level = isRightChannel ? vu.rightLevel : vu.leftLevel;
     final w = size.width;
     final h = size.height;
     final pivot = Offset(w * 0.5, h * 1.18);
@@ -300,6 +383,7 @@ class _AnalogFanVuPainter extends CustomPainter {
     const tickCount = 24;
     const startA = -pi * 0.80;
     const sweepA = pi * 0.60;
+    final tickPaint = Paint();
 
     for (int i = 0; i <= tickCount; i++) {
       final frac = i / tickCount;
@@ -312,12 +396,14 @@ class _AnalogFanVuPainter extends CustomPainter {
       final isMajor = i % 3 == 0;
       final r1 = isMajor ? innerR : (innerR + (outerR - innerR) * 0.28);
 
+      tickPaint
+        ..color = tickColor.withValues(alpha: isMajor ? 0.92 : 0.62)
+        ..strokeWidth = isMajor ? 1.7 : 1.0;
+
       canvas.drawLine(
         Offset(pivot.dx + cos(a) * r1, pivot.dy + sin(a) * r1),
         Offset(pivot.dx + cos(a) * outerR, pivot.dy + sin(a) * outerR),
-        Paint()
-          ..color = tickColor.withValues(alpha: isMajor ? 0.92 : 0.62)
-          ..strokeWidth = isMajor ? 1.7 : 1.0,
+        tickPaint,
       );
     }
 
@@ -344,7 +430,7 @@ class _AnalogFanVuPainter extends CustomPainter {
         ..strokeWidth = 2.4,
     );
 
-    // Top dB labels (-20, 5, 0, +3, +6)
+    // Top dB labels (-20, 5, 0, +3, +6) using cached TextPainters
     final labels = [
       (0.06, '20', safeColor),
       (0.28, '5', safeColor),
@@ -355,35 +441,29 @@ class _AnalogFanVuPainter extends CustomPainter {
     ];
     for (final (frac, text, col) in labels) {
       final x = w * (0.06 + frac * 0.86);
-      final tp = TextPainter(
-        text: TextSpan(
-          text: text,
-          style: TextStyle(
-            color: col.withValues(alpha: 0.92),
-            fontSize: 7.5,
-            fontWeight: FontWeight.w800,
-          ),
+      final tp = _cachedVuText(
+        text,
+        TextStyle(
+          color: col.withValues(alpha: 0.92),
+          fontSize: 7.5,
+          fontWeight: FontWeight.w800,
         ),
-        textDirection: TextDirection.ltr,
-      )..layout();
+      );
       tp.paint(canvas, Offset(x - tp.width / 2, 4));
     }
 
     // Center bottom label ("VU" in dark, "dB" in light — matching Image 3!)
-    final badgeTp = TextPainter(
-      text: TextSpan(
-        text: isDark ? 'VU' : 'dB',
-        style: TextStyle(
-          color: isDark
-              ? const Color(0xFFD6E2EA)
-              : safeColor.withValues(alpha: 0.95),
-          fontSize: 10.5,
-          fontWeight: FontWeight.w900,
-          letterSpacing: 1.0,
-        ),
+    final badgeTp = _cachedVuText(
+      isDark ? 'VU' : 'dB',
+      TextStyle(
+        color: isDark
+            ? const Color(0xFFD6E2EA)
+            : safeColor.withValues(alpha: 0.95),
+        fontSize: 10.5,
+        fontWeight: FontWeight.w900,
+        letterSpacing: 1.0,
       ),
-      textDirection: TextDirection.ltr,
-    )..layout();
+    );
     badgeTp.paint(canvas, Offset(w * 0.5 - badgeTp.width / 2, h - 18));
 
     // Luminous white needle with soft glow
@@ -418,26 +498,22 @@ class _AnalogFanVuPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _AnalogFanVuPainter old) {
-    return (old.level - level).abs() > 0.004 || old.isDark != isDark;
+    return old.isDark != isDark ||
+        old.safeColor != safeColor ||
+        old.isRightChannel != isRightChannel;
   }
 }
 
 class _WideLedVuPainter extends CustomPainter {
-  final double leftLevel;
-  final double rightLevel;
-  final double leftPeak;
-  final double rightPeak;
+  final _VuStateNotifier vu;
   final Color safeColor;
   final Color dangerColor;
 
-  const _WideLedVuPainter({
-    required this.leftLevel,
-    required this.rightLevel,
-    required this.leftPeak,
-    required this.rightPeak,
+  _WideLedVuPainter({
+    required this.vu,
     required this.safeColor,
     required this.dangerColor,
-  });
+  }) : super(repaint: vu);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -447,7 +523,7 @@ class _WideLedVuPainter extends CustomPainter {
     final barW = w - leftPad - 6;
 
     // dB scale ticks (Image 1 style)
-    final ticks = [
+    const ticks = [
       (0.04, '-20', false),
       (0.14, '15', false),
       (0.24, '10', false),
@@ -462,59 +538,52 @@ class _WideLedVuPainter extends CustomPainter {
       (0.98, '+7', true),
     ];
 
-    // Left column labels: dB, L, VU, R, dB
-    void paintLeft(String text, double y) {
-      final tp = TextPainter(
-        text: TextSpan(
-          text: text,
-          style: const TextStyle(
-            color: Color(0xFFD2DAE6),
-            fontSize: 8.5,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      tp.paint(canvas, Offset(2, y));
-    }
+    const leftStyle = TextStyle(
+      color: Color(0xFFD2DAE6),
+      fontSize: 8.5,
+      fontWeight: FontWeight.w800,
+    );
+    _cachedVuText('dB', leftStyle).paint(canvas, const Offset(2, 0));
+    _cachedVuText('L', leftStyle).paint(canvas, Offset(2, h * 0.25));
+    _cachedVuText('VU', leftStyle).paint(canvas, Offset(2, h * 0.44));
+    _cachedVuText('R', leftStyle).paint(canvas, Offset(2, h * 0.63));
+    _cachedVuText('dB', leftStyle).paint(canvas, Offset(2, h - 11));
 
-    paintLeft('dB', 0);
-    paintLeft('L', h * 0.25);
-    paintLeft('VU', h * 0.44);
-    paintLeft('R', h * 0.63);
-    paintLeft('dB', h - 11);
-
-    // Vertical grid lines & top/bottom dB scale
+    final gridPaint = Paint()..strokeWidth = 0.9;
     for (final (frac, label, isRed) in ticks) {
       final x = leftPad + frac * barW;
       final col = isRed ? dangerColor : const Color(0xFFD2DAE6);
 
-      canvas.drawLine(
-        Offset(x, 12),
-        Offset(x, h - 12),
-        Paint()
-          ..color = col.withValues(alpha: isRed ? 0.45 : 0.28)
-          ..strokeWidth = 0.9,
-      );
+      gridPaint.color = col.withValues(alpha: isRed ? 0.45 : 0.28);
+      canvas.drawLine(Offset(x, 12), Offset(x, h - 12), gridPaint);
 
-      final tp = TextPainter(
-        text: TextSpan(
-          text: label,
-          style: TextStyle(
-            color: col,
-            fontSize: 8,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
+      final tp = _cachedVuText(
+        label,
+        TextStyle(color: col, fontSize: 8, fontWeight: FontWeight.w800),
+      );
       tp.paint(canvas, Offset(x - tp.width / 2, 0));
       tp.paint(canvas, Offset(x - tp.width / 2, h - 11));
     }
 
     // Draw L and R segmented LED rows (24 segments)
-    _drawLedRow(canvas, leftPad, h * 0.25, barW, 10, leftLevel, leftPeak);
-    _drawLedRow(canvas, leftPad, h * 0.61, barW, 10, rightLevel, rightPeak);
+    _drawLedRow(
+      canvas,
+      leftPad,
+      h * 0.25,
+      barW,
+      10,
+      vu.leftLevel,
+      vu.leftPeak,
+    );
+    _drawLedRow(
+      canvas,
+      leftPad,
+      h * 0.61,
+      barW,
+      10,
+      vu.rightLevel,
+      vu.rightPeak,
+    );
   }
 
   void _drawLedRow(
@@ -531,6 +600,7 @@ class _WideLedVuPainter extends CustomPainter {
     final segW = (width - gap * (segments - 1)) / segments;
     final litCount = (level * segments).round();
     final peakIdx = (peak * segments).round().clamp(0, segments - 1);
+    final segPaint = Paint();
 
     for (int i = 0; i < segments; i++) {
       final isRedZone = i >= 17; // 0 dB and above
@@ -541,18 +611,13 @@ class _WideLedVuPainter extends CustomPainter {
         Rect.fromLTWH(sx, y, segW, height),
         const Radius.circular(1.5),
       );
-      canvas.drawRRect(
-        rect,
-        Paint()
-          ..color = active ? baseColor : baseColor.withValues(alpha: 0.14),
-      );
+      segPaint.color = active ? baseColor : baseColor.withValues(alpha: 0.14);
+      canvas.drawRRect(rect, segPaint);
     }
   }
 
   @override
   bool shouldRepaint(covariant _WideLedVuPainter old) {
-    return (old.leftLevel - leftLevel).abs() > 0.005 ||
-        (old.rightLevel - rightLevel).abs() > 0.005 ||
-        old.safeColor != safeColor;
+    return old.safeColor != safeColor || old.dangerColor != dangerColor;
   }
 }

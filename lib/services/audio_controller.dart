@@ -34,7 +34,9 @@ class AudioController extends ChangeNotifier {
   final List<StreamSubscription<dynamic>> _subs = [];
   Timer? _burstTimer;
   DateTime _lastMediaSync = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastUiPositionNotify = DateTime.fromMillisecondsSinceEpoch(0);
   String _lastSentLyricLine = '';
+  bool _isAppInForeground = true;
   bool _requestedNotificationPerm = false;
 
   List<AudioItem> _localTracks = [];
@@ -161,6 +163,15 @@ class AudioController extends ChangeNotifier {
     );
   }
 
+  void setAppInForeground(bool foreground) {
+    if (_isAppInForeground == foreground) return;
+    _isAppInForeground = foreground;
+    if (foreground) {
+      _lastUiPositionNotify = DateTime.now();
+      notifyListeners();
+    }
+  }
+
   // Getters
   List<AudioItem> get localTracks => List.unmodifiable(_localTracks);
   List<String> get libraryFolders => List.unmodifiable(_libraryFolders);
@@ -246,13 +257,27 @@ class AudioController extends ChangeNotifier {
         final activeLine = _currentActiveLyricLine();
         final lyricChanged = activeLine != _lastSentLyricLine;
         final now = DateTime.now();
+
+        // Only push native IPC when live lyric changes or on a slow 15s progress
+        // cadence (MediaSession extrapolates seekbar position natively; widget
+        // animates via ViewFlipper with zero IPC).
         if (_isPlaying &&
-            (lyricChanged || now.difference(_lastMediaSync).inSeconds >= 2)) {
+            (lyricChanged ||
+                (!(_currentItem?.isStream ?? true) &&
+                    now.difference(_lastMediaSync).inSeconds >= 15))) {
           _lastSentLyricLine = activeLine;
           _lastMediaSync = now;
           _syncNativeMedia();
         }
-        notifyListeners();
+
+        // Skip redundant UI tree rebuilds when backgrounded / screen-off, and
+        // throttle foreground position rebuilds to ~4 Hz (250 ms) unless lyrics changed.
+        if (_isAppInForeground &&
+            (lyricChanged ||
+                now.difference(_lastUiPositionNotify).inMilliseconds >= 250)) {
+          _lastUiPositionNotify = now;
+          notifyListeners();
+        }
       }));
 
       _subs.add(player.stream.duration.listen((dur) {
@@ -451,6 +476,7 @@ class AudioController extends ChangeNotifier {
     final wasCurrent = _currentItem?.id == id;
     _localTracks = _localTracks.where((t) => t.id != id).toList();
     await _storage.saveLocalTracks(_localTracks);
+    _syncNativeCatalog();
     if (wasCurrent) {
       await stop(playSfx: false);
       _currentItem = _localTracks.isNotEmpty
@@ -492,6 +518,7 @@ class AudioController extends ChangeNotifier {
     _radioStations = _radioStations.where((s) => s.id != id).toList();
     await _storage.markStationDeleted(id);
     await _storage.saveRadioStations(_radioStations);
+    _syncNativeCatalog();
     if (wasCurrent) {
       await stop(playSfx: false);
       _currentItem = _radioStations.isNotEmpty ? _radioStations.first : null;

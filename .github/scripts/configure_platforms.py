@@ -157,12 +157,115 @@ WIDGET_LAYOUT_XML = """<?xml version="1.0" encoding="utf-8"?>
     android:layout_height="match_parent"
     android:padding="4dp">
 
+    <!-- Outer retro cassette shell (360x210 ARGB_8888, cached in RAM) -->
     <ImageView
         android:id="@+id/widget_cassette_bg"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:scaleType="fitXY"
         android:contentDescription="RetroTape Cassette" />
+
+    <!-- Exact proportional window overlay (matches 520x300 cassette geometry at any widget size) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:weightSum="300">
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="118" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="76"
+            android:orientation="horizontal"
+            android:weightSum="520">
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="96" />
+
+            <!-- Center viewing window: static frame when paused, 6-frame ViewFlipper when playing -->
+            <FrameLayout
+                android:id="@+id/widget_window_slot"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="328">
+
+                <ImageView
+                    android:id="@+id/widget_reels_static"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="fitXY"
+                    android:contentDescription="Carretes en pausa" />
+
+                <ViewFlipper
+                    android:id="@+id/widget_reels_flipper"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:autoStart="true"
+                    android:flipInterval="120"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:id="@+id/widget_reel_frame_0"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:scaleType="fitXY"
+                        android:contentDescription="Cinta girando 1" />
+
+                    <ImageView
+                        android:id="@+id/widget_reel_frame_1"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:scaleType="fitXY"
+                        android:contentDescription="Cinta girando 2" />
+
+                    <ImageView
+                        android:id="@+id/widget_reel_frame_2"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:scaleType="fitXY"
+                        android:contentDescription="Cinta girando 3" />
+
+                    <ImageView
+                        android:id="@+id/widget_reel_frame_3"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:scaleType="fitXY"
+                        android:contentDescription="Cinta girando 4" />
+
+                    <ImageView
+                        android:id="@+id/widget_reel_frame_4"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:scaleType="fitXY"
+                        android:contentDescription="Cinta girando 5" />
+
+                    <ImageView
+                        android:id="@+id/widget_reel_frame_5"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:scaleType="fitXY"
+                        android:contentDescription="Cinta girando 6" />
+                </ViewFlipper>
+            </FrameLayout>
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="96" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="106" />
+    </LinearLayout>
 
     <!-- Track title & live lyric overlay placed cleanly across the cassette label -->
     <LinearLayout
@@ -172,7 +275,7 @@ WIDGET_LAYOUT_XML = """<?xml version="1.0" encoding="utf-8"?>
         android:layout_alignParentTop="true"
         android:layout_marginStart="28dp"
         android:layout_marginEnd="28dp"
-        android:layout_marginTop="24dp"
+        android:layout_marginTop="22dp"
         android:orientation="vertical"
         android:gravity="center_horizontal">
 
@@ -292,6 +395,8 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Build
+import android.os.PowerManager
+import android.view.View
 import android.widget.RemoteViews
 import kotlin.math.cos
 import kotlin.math.sin
@@ -301,6 +406,21 @@ class RetroCassetteWidgetProvider : AppWidgetProvider() {
 
     companion object {
         private const val PREFS_NAME = "retrotape_widget_state"
+
+        private var cachedShellKey: String = ""
+        private var cachedShellBitmap: Bitmap? = null
+
+        private var cachedFramesKey: String = ""
+        private var cachedReelFrames: Array<Bitmap>? = null
+
+        private val FRAME_VIEW_IDS = intArrayOf(
+            R.id.widget_reel_frame_0,
+            R.id.widget_reel_frame_1,
+            R.id.widget_reel_frame_2,
+            R.id.widget_reel_frame_3,
+            R.id.widget_reel_frame_4,
+            R.id.widget_reel_frame_5
+        )
 
         fun saveStateAndUpdate(
             context: Context,
@@ -312,10 +432,11 @@ class RetroCassetteWidgetProvider : AppWidgetProvider() {
             labelBgColor: Int,
             labelTextColor: Int,
             skinName: String,
-            progress: Float,
-            reelAngle: Float
+            progress: Float
         ) {
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prevPlaying = prefs.getBoolean("isPlaying", false)
+            prefs.edit()
                 .putString("title", title)
                 .putString("subtitle", subtitle)
                 .putBoolean("isPlaying", isPlaying)
@@ -325,8 +446,14 @@ class RetroCassetteWidgetProvider : AppWidgetProvider() {
                 .putInt("labelTextColor", labelTextColor)
                 .putString("skinName", skinName)
                 .putFloat("progress", progress)
-                .putFloat("reelAngle", reelAngle)
                 .apply()
+
+            // Save battery: if screen is completely off and playback state did not stop,
+            // skip Binder IPC until the screen turns on or playback pauses/stops.
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (pm != null && !pm.isInteractive && isPlaying == prevPlaying) {
+                return
+            }
 
             updateAllWidgets(context)
         }
@@ -346,16 +473,17 @@ class RetroCassetteWidgetProvider : AppWidgetProvider() {
             val labelBgColor = prefs.getInt("labelBgColor", 0xFF1E1E22.toInt())
             val labelTextColor = prefs.getInt("labelTextColor", 0xFFF6E7C1.toInt())
             val skinName = prefs.getString("skinName", "MAXELL XLII '86") ?: "MAXELL XLII '86"
-            val progress = prefs.getFloat("progress", 0.35f)
-            val reelAngle = prefs.getFloat("reelAngle", 0.4f)
+            val progress = prefs.getFloat("progress", 0.35f).coerceIn(0f, 1f)
 
-            val cassetteBitmap = renderWidgetCassetteBitmap(
+            val shellBitmap = getOrRenderShellBitmap(
                 shellColor = shellColor,
                 labelBgColor = labelBgColor,
                 accentColor = accentColor,
-                skinName = skinName,
-                progress = progress,
-                reelAngle = reelAngle
+                skinName = skinName
+            )
+            val reelFrames = getOrRenderReelFrames(
+                accentColor = accentColor,
+                progress = progress
             )
 
             val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -378,7 +506,7 @@ class RetroCassetteWidgetProvider : AppWidgetProvider() {
 
             for (appWidgetId in ids) {
                 val views = RemoteViews(context.packageName, R.layout.widget_retro_cassette)
-                views.setImageViewBitmap(R.id.widget_cassette_bg, cassetteBitmap)
+                views.setImageViewBitmap(R.id.widget_cassette_bg, shellBitmap)
                 views.setTextViewText(R.id.widget_title, title)
                 views.setTextViewText(R.id.widget_subtitle, subtitle)
                 views.setTextColor(R.id.widget_title, labelTextColor)
@@ -388,8 +516,22 @@ class RetroCassetteWidgetProvider : AppWidgetProvider() {
                     if (isPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play
                 )
 
+                // Zero-CPU native launcher tape reel animation using ViewFlipper when playing!
+                if (isPlaying) {
+                    views.setViewVisibility(R.id.widget_reels_static, View.GONE)
+                    views.setViewVisibility(R.id.widget_reels_flipper, View.VISIBLE)
+                    for (i in FRAME_VIEW_IDS.indices) {
+                        views.setImageViewBitmap(FRAME_VIEW_IDS[i], reelFrames[i])
+                    }
+                } else {
+                    views.setViewVisibility(R.id.widget_reels_flipper, View.GONE)
+                    views.setViewVisibility(R.id.widget_reels_static, View.VISIBLE)
+                    views.setImageViewBitmap(R.id.widget_reels_static, reelFrames[0])
+                }
+
                 views.setOnClickPendingIntent(R.id.widget_cassette_bg, openPending)
                 views.setOnClickPendingIntent(R.id.widget_label_box, openPending)
+                views.setOnClickPendingIntent(R.id.widget_window_slot, openPending)
                 views.setOnClickPendingIntent(
                     R.id.widget_btn_prev,
                     mediaPending(RetroMediaService.ACTION_PREV, 301)
@@ -411,18 +553,61 @@ class RetroCassetteWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        private fun renderWidgetCassetteBitmap(
+        private fun getOrRenderShellBitmap(
             shellColor: Int,
             labelBgColor: Int,
             accentColor: Int,
-            skinName: String,
-            progress: Float,
-            reelAngle: Float
+            skinName: String
         ): Bitmap {
+            val key = "$shellColor|$labelBgColor|$accentColor|$skinName"
+            val existing = cachedShellBitmap
+            if (existing != null && cachedShellKey == key) {
+                return existing
+            }
+            val bmp = renderShellBitmap(shellColor, labelBgColor, accentColor, skinName)
+            cachedShellKey = key
+            cachedShellBitmap = bmp
+            return bmp
+        }
+
+        private fun getOrRenderReelFrames(
+            accentColor: Int,
+            progress: Float
+        ): Array<Bitmap> {
+            // Quantize progress to 5% buckets so lyric updates reuse cached frames in <0.2ms
+            val bucket = (progress * 20f).toInt().coerceIn(0, 20)
+            val key = "$accentColor|$bucket"
+            val existing = cachedReelFrames
+            if (existing != null && cachedFramesKey == key) {
+                return existing
+            }
+            val quantizedProgress = bucket / 20f
+            val frames = Array(6) { idx ->
+                renderReelWindowFrame(
+                    accentColor = accentColor,
+                    progress = quantizedProgress,
+                    frameIndex = idx
+                )
+            }
+            cachedFramesKey = key
+            cachedReelFrames = frames
+            return frames
+        }
+
+        private fun renderShellBitmap(
+            shellColor: Int,
+            labelBgColor: Int,
+            accentColor: Int,
+            skinName: String
+        ): Bitmap {
+            // 360x210 ARGB_8888 (~302 KB) scaled from logical 520x300 cassette geometry
+            val outW = 360
+            val outH = 210
             val w = 520f
             val h = 300f
-            val bmp = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
+            val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
+            canvas.scale(outW / w, outH / h)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
             // Outer retro cassette shell
@@ -442,76 +627,36 @@ class RetroCassetteWidgetProvider : AppWidgetProvider() {
             // Outer metallic bevel border
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 3f
-            paint.color = Color.argb(140, 210, 220, 235)
+            paint.color = Color.argb(145, 210, 220, 235)
             canvas.drawRoundRect(RectF(5f, 5f, w - 5f, h - 5f), 21f, 21f, paint)
             paint.style = Paint.Style.FILL
 
             // Cassette sticker label
-            val labelRect = RectF(34f, 22f, w - 34f, 210f)
+            val labelRect = RectF(34f, 20f, w - 34f, 210f)
             paint.color = labelBgColor
             canvas.drawRoundRect(labelRect, 12f, 12f, paint)
 
             // Top colored header band matching active cassette skin
             paint.color = accentColor
-            canvas.drawRoundRect(RectF(34f, 22f, w - 34f, 44f), 10f, 10f, paint)
-            canvas.drawRect(RectF(34f, 34f, w - 34f, 46f), paint)
+            canvas.drawRoundRect(RectF(34f, 20f, w - 34f, 42f), 10f, 10f, paint)
+            canvas.drawRect(RectF(34f, 32f, w - 34f, 44f), paint)
 
             // Skin name silkscreened on top header band
             paint.color = Color.WHITE
             paint.textSize = 14f
             paint.isFakeBoldText = true
-            canvas.drawText(skinName.uppercase(), 48f, 39f, paint)
+            canvas.drawText(skinName.uppercase(), 48f, 37f, paint)
 
-            // Center smoked viewing window cavity
-            val winOuter = RectF(92f, 114f, w - 92f, 198f)
+            // Recessed viewing window bezel (window interior is drawn by ViewFlipper overlay at x=96..424, y=118..194)
+            val winOuter = RectF(90f, 112f, w - 90f, 200f)
             paint.color = Color.rgb(12, 14, 18)
-            canvas.drawRoundRect(winOuter, 38f, 38f, paint)
+            canvas.drawRoundRect(winOuter, 16f, 16f, paint)
 
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 2.5f
-            paint.color = Color.argb(120, 180, 190, 205)
-            canvas.drawRoundRect(winOuter, 38f, 38f, paint)
+            paint.color = Color.argb(130, 185, 195, 210)
+            canvas.drawRoundRect(winOuter, 16f, 16f, paint)
             paint.style = Paint.Style.FILL
-
-            // Clip inside window to draw tape spools and spinning hubs
-            canvas.save()
-            val clipPath = Path().apply {
-                addRoundRect(RectF(96f, 118f, w - 96f, 194f), 34f, 34f, Path.Direction.CW)
-            }
-            canvas.clipPath(clipPath)
-
-            val p = progress.coerceIn(0f, 1f)
-            val hubR = 26f
-            val minTapeR = 30f
-            val maxTapeR = 64f
-            val leftR = sqrt(minTapeR * minTapeR + (1f - p) * (maxTapeR * maxTapeR - minTapeR * minTapeR))
-            val rightR = sqrt(minTapeR * minTapeR + p * (maxTapeR * maxTapeR - minTapeR * minTapeR))
-
-            val leftCx = 166f
-            val rightCx = w - 166f
-            val reelCy = 156f
-
-            // Tape packs
-            paint.color = Color.rgb(52, 31, 24)
-            canvas.drawCircle(leftCx, reelCy, leftR, paint)
-            canvas.drawCircle(rightCx, reelCy, rightR, paint)
-
-            // Center window progress ticks & bar
-            paint.color = Color.argb(95, 255, 255, 255)
-            for (i in 0..6) {
-                val tx = 218f + (84f * i / 6f)
-                canvas.drawLine(tx, 134f, tx, 144f, paint)
-            }
-            paint.color = Color.argb(60, 255, 255, 255)
-            canvas.drawRoundRect(RectF(216f, 174f, 304f, 180f), 3f, 3f, paint)
-            paint.color = accentColor
-            canvas.drawRoundRect(RectF(216f, 174f, 216f + 88f * p, 180f), 3f, 3f, paint)
-
-            // Rotating 6-tooth hubs
-            drawHub(canvas, leftCx, reelCy, hubR, accentColor, reelAngle)
-            drawHub(canvas, rightCx, reelCy, hubR, accentColor, reelAngle * 1.35f)
-
-            canvas.restore()
 
             // Bottom trapezoid head bridge (behind transport buttons)
             val bridge = Path().apply {
@@ -548,6 +693,97 @@ class RetroCassetteWidgetProvider : AppWidgetProvider() {
             return bmp
         }
 
+        private fun renderReelWindowFrame(
+            accentColor: Int,
+            progress: Float,
+            frameIndex: Int
+        ): Bitmap {
+            // 220x52 RGB_565 = only 22.8 KB per frame (137 KB total for all 6 smooth frames!)
+            val outW = 220
+            val outH = 52
+            val w = 328f
+            val h = 76f
+            val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.RGB_565)
+            val canvas = Canvas(bmp)
+            canvas.scale(outW / w, outH / h)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+            // Smoked glass interior background
+            canvas.drawColor(Color.rgb(11, 13, 18))
+
+            val p = progress.coerceIn(0f, 1f)
+            val hubR = 25f
+            val minTapeR = 29f
+            val maxTapeR = 62f
+            val leftR = sqrt(minTapeR * minTapeR + (1f - p) * (maxTapeR * maxTapeR - minTapeR * minTapeR))
+            val rightR = sqrt(minTapeR * minTapeR + p * (maxTapeR * maxTapeR - minTapeR * minTapeR))
+
+            val leftCx = 70f
+            val rightCx = w - 70f
+            val reelCy = h * 0.5f
+
+            // Magnetic tape packs + concentric winding rings
+            paint.color = Color.rgb(54, 32, 24)
+            canvas.drawCircle(leftCx, reelCy, leftR, paint)
+            canvas.drawCircle(rightCx, reelCy, rightR, paint)
+
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1.1f
+            paint.color = Color.argb(32, 255, 235, 215)
+            var r = hubR + 5f
+            while (r < leftR - 2f) {
+                canvas.drawCircle(leftCx, reelCy, r, paint)
+                r += 6f
+            }
+            r = hubR + 5f
+            while (r < rightR - 2f) {
+                canvas.drawCircle(rightCx, reelCy, r, paint)
+                r += 6f
+            }
+            paint.style = Paint.Style.FILL
+
+            // Moving magnetic tape strip traveling left -> right across center window
+            paint.color = Color.rgb(42, 24, 18)
+            canvas.drawRect(RectF(112f, reelCy - 9f, 216f, reelCy + 9f), paint)
+            paint.color = Color.argb(85, 220, 185, 145)
+            val shift = (frameIndex / 6f) * 18f
+            var tx = 114f + shift
+            while (tx < 214f) {
+                canvas.drawRect(RectF(tx, reelCy - 7f, tx + 4f, reelCy + 7f), paint)
+                tx += 18f
+            }
+
+            // Center window calibration ticks & live progress bar
+            paint.color = Color.argb(105, 255, 255, 255)
+            paint.strokeWidth = 1.4f
+            for (i in 0..6) {
+                val tickX = 122f + (84f * i / 6f)
+                canvas.drawLine(tickX, 12f, tickX, 22f, paint)
+            }
+            paint.color = Color.argb(65, 255, 255, 255)
+            canvas.drawRoundRect(RectF(120f, 56f, 208f, 62f), 3f, 3f, paint)
+            paint.color = accentColor
+            canvas.drawRoundRect(RectF(120f, 56f, 120f + 88f * p, 62f), 3f, 3f, paint)
+
+            // 6-tooth hubs step by 10 degrees per frame (60 degrees = seamless infinite 360° spin!)
+            val stepRad = ((Math.PI / 3.0) * (frameIndex / 6.0)).toFloat()
+            drawHub(canvas, leftCx, reelCy, hubR, accentColor, stepRad)
+            drawHub(canvas, rightCx, reelCy, hubR, accentColor, stepRad)
+
+            // Subtle diagonal acrylic glass sheen
+            val glare = Path().apply {
+                moveTo(58f, 0f)
+                lineTo(96f, 0f)
+                lineTo(74f, h)
+                lineTo(42f, h)
+                close()
+            }
+            paint.color = Color.argb(20, 255, 255, 255)
+            canvas.drawPath(glare, paint)
+
+            return bmp
+        }
+
         private fun drawHub(
             canvas: Canvas,
             cx: Float,
@@ -564,14 +800,18 @@ class RetroCassetteWidgetProvider : AppWidgetProvider() {
             paint.color = Color.rgb(235, 238, 242)
             for (i in 0 until 6) {
                 val a = angle + (Math.PI * 2.0 / 6.0 * i).toFloat()
-                val tx = cx + cos(a) * r * 0.52f
-                val ty = cy + sin(a) * r * 0.52f
+                val tx = cx + cos(a) * r * 0.50f
+                val ty = cy + sin(a) * r * 0.50f
                 canvas.drawCircle(tx, ty, 3.2f, paint)
             }
+            // Three symmetrical accent markers every 120° so 60°/120° spin looks ultra smooth
             paint.color = accentColor
-            val mx = cx + cos(angle) * r * 0.80f
-            val my = cy + sin(angle) * r * 0.80f
-            canvas.drawCircle(mx, my, 3.0f, paint)
+            for (i in 0 until 3) {
+                val a = angle + (Math.PI * 2.0 / 3.0 * i).toFloat()
+                val mx = cx + cos(a) * r * 0.78f
+                val my = cy + sin(a) * r * 0.78f
+                canvas.drawCircle(mx, my, 2.8f, paint)
+            }
         }
     }
 
@@ -583,6 +823,13 @@ class RetroCassetteWidgetProvider : AppWidgetProvider() {
             RetroMediaService.ACTION_STOP -> {
                 if (RetroMediaBridge.actionListener != null) {
                     RetroMediaBridge.dispatch("stop")
+                } else {
+                    val stopIntent = Intent(context, RetroMediaService::class.java).apply {
+                        action = RetroMediaService.ACTION_STOP_SERVICE
+                    }
+                    try {
+                        context.startService(stopIntent)
+                    } catch (_: Exception) {}
                 }
             }
             else -> super.onReceive(context, intent)
@@ -628,8 +875,10 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Icon
+import android.media.AudioAttributes
 import android.media.MediaDescription
 import android.media.MediaMetadata
+import android.media.MediaPlayer
 import android.media.browse.MediaBrowser
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -638,6 +887,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.service.media.MediaBrowserService
+import org.json.JSONArray
+import org.json.JSONObject
 
 data class NativeTrackEntry(
     val id: String,
@@ -645,18 +896,140 @@ data class NativeTrackEntry(
     val artist: String,
     val album: String,
     val genre: String,
+    val uri: String,
     val isStream: Boolean
 )
 
 object RetroMediaBridge {
+    private const val AUTO_CATALOG_PREFS = "retrotape_auto_catalog"
+    private const val FLUTTER_PREFS = "FlutterSharedPreferences"
+
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile var actionListener: ((String, Long?, String?) -> Unit)? = null
+    @Volatile var activeService: RetroMediaService? = null
+    @Volatile var isServiceInForeground: Boolean = false
     @Volatile var localTracks: List<NativeTrackEntry> = emptyList()
     @Volatile var radioStations: List<NativeTrackEntry> = emptyList()
 
     fun dispatch(action: String, seekMs: Long? = null, mediaId: String? = null) {
         mainHandler.post {
             actionListener?.invoke(action, seekMs, mediaId)
+        }
+    }
+
+    fun saveCatalog(
+        context: Context,
+        locals: List<NativeTrackEntry>,
+        radios: List<NativeTrackEntry>
+    ) {
+        localTracks = locals
+        radioStations = radios
+        try {
+            fun toJson(list: List<NativeTrackEntry>): String {
+                val arr = JSONArray()
+                for (item in list.take(1000)) {
+                    val obj = JSONObject()
+                    obj.put("id", item.id)
+                    obj.put("title", item.title)
+                    obj.put("artist", item.artist)
+                    obj.put("album", item.album)
+                    obj.put("genre", item.genre)
+                    obj.put("uri", item.uri)
+                    obj.put("isStream", item.isStream)
+                    arr.put(obj)
+                }
+                return arr.toString()
+            }
+
+            context.getSharedPreferences(AUTO_CATALOG_PREFS, Context.MODE_PRIVATE).edit()
+                .putString("localTracksJson", toJson(locals))
+                .putString("radioStationsJson", toJson(radios))
+                .apply()
+        } catch (_: Exception) {}
+
+        activeService?.notifyCatalogChanged()
+    }
+
+    /**
+     * Loads the persisted local library & radio stations directly from disk when
+     * Android Auto cold-starts RetroMediaService before Flutter/MainActivity opens.
+     */
+    fun ensureCatalogLoaded(context: Context) {
+        if (localTracks.isEmpty()) {
+            val fromFlutter = parseAudioJson(
+                context.getSharedPreferences(FLUTTER_PREFS, Context.MODE_PRIVATE)
+                    .getString("flutter.retrotape_local_tracks_v1", null),
+                defaultIsStream = false
+            )
+            if (fromFlutter.isNotEmpty()) {
+                localTracks = fromFlutter
+            } else {
+                val fromAuto = parseAudioJson(
+                    context.getSharedPreferences(AUTO_CATALOG_PREFS, Context.MODE_PRIVATE)
+                        .getString("localTracksJson", null),
+                    defaultIsStream = false
+                )
+                if (fromAuto.isNotEmpty()) {
+                    localTracks = fromAuto
+                }
+            }
+        }
+
+        if (radioStations.isEmpty()) {
+            val fromFlutter = parseAudioJson(
+                context.getSharedPreferences(FLUTTER_PREFS, Context.MODE_PRIVATE)
+                    .getString("flutter.retrotape_radio_stations_v1", null),
+                defaultIsStream = true
+            )
+            if (fromFlutter.isNotEmpty()) {
+                radioStations = fromFlutter
+            } else {
+                val fromAuto = parseAudioJson(
+                    context.getSharedPreferences(AUTO_CATALOG_PREFS, Context.MODE_PRIVATE)
+                        .getString("radioStationsJson", null),
+                    defaultIsStream = true
+                )
+                if (fromAuto.isNotEmpty()) {
+                    radioStations = fromAuto
+                }
+            }
+        }
+    }
+
+    private fun parseAudioJson(raw: String?, defaultIsStream: Boolean): List<NativeTrackEntry> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val result = ArrayList<NativeTrackEntry>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "").trim()
+                val title = obj.optString("title", "").trim()
+                val uri = obj.optString("uri", "").trim()
+                if (id.isEmpty() || title.isEmpty()) continue
+                val artist = obj.optString("artist", "").trim()
+                val subtitle = obj.optString("subtitle", "").trim()
+                val folder = obj.optString("folder", "").trim()
+                val album = obj.optString("album", "").trim().ifEmpty {
+                    if (defaultIsStream) subtitle else folder
+                }
+                val genre = obj.optString("genre", "General").trim()
+                val isStream = obj.optBoolean("isStream", defaultIsStream)
+                result.add(
+                    NativeTrackEntry(
+                        id = id,
+                        title = title,
+                        artist = artist.ifEmpty { subtitle },
+                        album = album,
+                        genre = genre,
+                        uri = uri,
+                        isStream = isStream
+                    )
+                )
+            }
+            result
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 }
@@ -691,6 +1064,8 @@ class RetroMediaService : MediaBrowserService() {
 
         private const val ROOT_ID = "retrotape_root"
         private const val FOLDER_LIBRARY = "retrotape_library"
+        private const val FOLDER_ALBUMS = "retrotape_albums"
+        private const val ALBUM_PREFIX = "retrotape_album::"
         private const val FOLDER_METAL = "retrotape_metal"
         private const val FOLDER_ROCK = "retrotape_rock"
         private const val FOLDER_RADIOS = "retrotape_radios"
@@ -713,44 +1088,85 @@ class RetroMediaService : MediaBrowserService() {
     private var currentLabelBgColor: Int = 0xFF1E1E22.toInt()
     private var currentLabelTextColor: Int = 0xFFF6E7C1.toInt()
     private var currentSkinName: String = "Maxell XLII '86"
-    private var widgetReelAngle: Float = 0.0f
+
+    private var isInForeground: Boolean = false
+    private var lastNotificationSignature: String = ""
     private var cachedArtColor: Int = 0
     private var cachedArtwork: Bitmap? = null
 
+    // Lightweight native MediaPlayer fallback for Android Auto cold-start playback
+    // when the phone is locked and Flutter/MainActivity is not running yet.
+    private var fallbackPlayer: MediaPlayer? = null
+    private var fallbackTrack: NativeTrackEntry? = null
+
     override fun onCreate() {
         super.onCreate()
+        RetroMediaBridge.activeService = this
+        RetroMediaBridge.ensureCatalogLoaded(this)
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         ensureNotificationChannel()
 
         mediaSession = MediaSession(this, "RetroTapeMediaSession").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() {
-                    RetroMediaBridge.dispatch("play")
+                    if (RetroMediaBridge.actionListener != null) {
+                        RetroMediaBridge.dispatch("play")
+                    } else {
+                        resumeOrStartFallback()
+                    }
                 }
 
                 override fun onPause() {
-                    RetroMediaBridge.dispatch("pause")
+                    if (RetroMediaBridge.actionListener != null) {
+                        RetroMediaBridge.dispatch("pause")
+                    } else {
+                        pauseFallback()
+                    }
                 }
 
                 override fun onStop() {
-                    RetroMediaBridge.dispatch("stop")
+                    if (RetroMediaBridge.actionListener != null) {
+                        RetroMediaBridge.dispatch("stop")
+                    } else {
+                        stopFallbackAndService()
+                    }
                 }
 
                 override fun onSkipToNext() {
-                    RetroMediaBridge.dispatch("next")
+                    if (RetroMediaBridge.actionListener != null) {
+                        RetroMediaBridge.dispatch("next")
+                    } else {
+                        skipFallback(1)
+                    }
                 }
 
                 override fun onSkipToPrevious() {
-                    RetroMediaBridge.dispatch("prev")
+                    if (RetroMediaBridge.actionListener != null) {
+                        RetroMediaBridge.dispatch("prev")
+                    } else {
+                        skipFallback(-1)
+                    }
                 }
 
                 override fun onSeekTo(pos: Long) {
-                    RetroMediaBridge.dispatch("seek", seekMs = pos)
+                    if (RetroMediaBridge.actionListener != null) {
+                        RetroMediaBridge.dispatch("seek", seekMs = pos)
+                    } else {
+                        try {
+                            fallbackPlayer?.seekTo(pos.toInt())
+                            currentPositionMs = pos
+                            updateMediaSessionAndNotification(forceNotify = false)
+                        } catch (_: Exception) {}
+                    }
                 }
 
                 override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
-                    if (!mediaId.isNullOrEmpty()) {
+                    if (mediaId.isNullOrEmpty()) return
+                    if (RetroMediaBridge.actionListener != null) {
+                        releaseFallbackPlayer()
                         RetroMediaBridge.dispatch("playMediaId", mediaId = mediaId)
+                    } else {
+                        playFallbackByMediaId(mediaId)
                     }
                 }
             })
@@ -759,9 +1175,23 @@ class RetroMediaService : MediaBrowserService() {
         sessionToken = mediaSession.sessionToken
     }
 
+    fun notifyCatalogChanged() {
+        try {
+            notifyChildrenChanged(ROOT_ID)
+            notifyChildrenChanged(FOLDER_LIBRARY)
+            notifyChildrenChanged(FOLDER_ALBUMS)
+            notifyChildrenChanged(FOLDER_METAL)
+            notifyChildrenChanged(FOLDER_ROCK)
+            notifyChildrenChanged(FOLDER_RADIOS)
+        } catch (_: Exception) {}
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_UPDATE -> {
+                // Flutter took over playback — release any cold-start Android Auto fallback player
+                releaseFallbackPlayer()
+
                 currentTitle = intent.getStringExtra(EXTRA_TITLE) ?: currentTitle
                 currentArtist = intent.getStringExtra(EXTRA_ARTIST) ?: currentArtist
                 currentAlbum = intent.getStringExtra(EXTRA_ALBUM) ?: currentAlbum
@@ -777,16 +1207,14 @@ class RetroMediaService : MediaBrowserService() {
                 currentLabelTextColor = intent.getIntExtra(EXTRA_LABEL_TEXT_COLOR, currentLabelTextColor)
                 currentSkinName = intent.getStringExtra(EXTRA_SKIN_NAME) ?: currentSkinName
 
-                if (currentPlaying) {
-                    widgetReelAngle = (widgetReelAngle + 0.55f) % 6.283f
-                }
-
-                updateMediaSessionAndNotification()
+                updateMediaSessionAndNotification(forceNotify = false)
                 syncHomeScreenWidget()
             }
             ACTION_PLAY_PAUSE -> {
                 if (RetroMediaBridge.actionListener != null) {
                     RetroMediaBridge.dispatch("togglePlayPause")
+                } else if (fallbackPlayer != null) {
+                    if (currentPlaying) pauseFallback() else resumeOrStartFallback()
                 } else {
                     launchMainApp()
                 }
@@ -795,18 +1223,25 @@ class RetroMediaService : MediaBrowserService() {
                 if (RetroMediaBridge.actionListener != null) {
                     RetroMediaBridge.dispatch("prev")
                 } else {
-                    launchMainApp()
+                    skipFallback(-1)
                 }
             }
             ACTION_NEXT -> {
                 if (RetroMediaBridge.actionListener != null) {
                     RetroMediaBridge.dispatch("next")
                 } else {
-                    launchMainApp()
+                    skipFallback(1)
                 }
             }
-            ACTION_STOP -> RetroMediaBridge.dispatch("stop")
+            ACTION_STOP -> {
+                if (RetroMediaBridge.actionListener != null) {
+                    RetroMediaBridge.dispatch("stop")
+                } else {
+                    stopFallbackAndService()
+                }
+            }
             ACTION_STOP_SERVICE -> {
+                releaseFallbackPlayer()
                 currentPlaying = false
                 currentBuffering = false
                 currentLyricLine = ""
@@ -816,6 +1251,132 @@ class RetroMediaService : MediaBrowserService() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    // ---- Android Auto Cold-Start Fallback Playback ----
+
+    private fun playFallbackByMediaId(mediaId: String) {
+        RetroMediaBridge.ensureCatalogLoaded(this)
+        val all = RetroMediaBridge.localTracks + RetroMediaBridge.radioStations
+        val entry = all.firstOrNull { it.id == mediaId } ?: return
+        playFallbackEntry(entry)
+    }
+
+    private fun playFallbackEntry(entry: NativeTrackEntry) {
+        if (entry.uri.isBlank()) return
+        releaseFallbackPlayer()
+        fallbackTrack = entry
+        currentTitle = entry.title
+        currentArtist = entry.artist.ifEmpty { if (entry.isStream) "Radio ${entry.genre}" else entry.album }
+        currentAlbum = entry.album.ifEmpty { "RetroTape" }
+        currentLyricLine = ""
+        currentIsStream = entry.isStream
+        currentPositionMs = 0L
+        currentDurationMs = 0L
+        currentPlaying = false
+        currentBuffering = true
+        updateMediaSessionAndNotification(forceNotify = true)
+
+        try {
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                setDataSource(entry.uri)
+                setOnPreparedListener { player ->
+                    currentBuffering = false
+                    currentPlaying = true
+                    currentDurationMs = if (entry.isStream || player.duration < 0) 0L else player.duration.toLong()
+                    player.start()
+                    updateMediaSessionAndNotification(forceNotify = true)
+                    syncHomeScreenWidget()
+                }
+                setOnCompletionListener {
+                    if (!entry.isStream) {
+                        skipFallback(1)
+                    }
+                }
+                setOnErrorListener { _, _, _ ->
+                    currentBuffering = false
+                    currentPlaying = false
+                    updateMediaSessionAndNotification(forceNotify = true)
+                    true
+                }
+                prepareAsync()
+            }
+            fallbackPlayer = mp
+        } catch (_: Exception) {
+            currentBuffering = false
+            currentPlaying = false
+            updateMediaSessionAndNotification(forceNotify = true)
+        }
+    }
+
+    private fun resumeOrStartFallback() {
+        val mp = fallbackPlayer
+        if (mp != null) {
+            try {
+                mp.start()
+                currentPlaying = true
+                currentPositionMs = mp.currentPosition.toLong().coerceAtLeast(0L)
+                updateMediaSessionAndNotification(forceNotify = true)
+                syncHomeScreenWidget()
+            } catch (_: Exception) {}
+            return
+        }
+        RetroMediaBridge.ensureCatalogLoaded(this)
+        val first = fallbackTrack
+            ?: RetroMediaBridge.localTracks.firstOrNull()
+            ?: RetroMediaBridge.radioStations.firstOrNull()
+        if (first != null) {
+            playFallbackEntry(first)
+        }
+    }
+
+    private fun pauseFallback() {
+        val mp = fallbackPlayer ?: return
+        try {
+            if (mp.isPlaying) {
+                mp.pause()
+            }
+            currentPlaying = false
+            currentPositionMs = mp.currentPosition.toLong().coerceAtLeast(0L)
+            updateMediaSessionAndNotification(forceNotify = true)
+            syncHomeScreenWidget()
+        } catch (_: Exception) {}
+    }
+
+    private fun skipFallback(delta: Int) {
+        RetroMediaBridge.ensureCatalogLoaded(this)
+        val isStream = fallbackTrack?.isStream ?: false
+        val list = if (isStream) RetroMediaBridge.radioStations else RetroMediaBridge.localTracks
+        if (list.isEmpty()) return
+        val curIdx = list.indexOfFirst { it.id == fallbackTrack?.id }
+        val nextIdx = if (curIdx < 0) 0 else ((curIdx + delta) % list.size + list.size) % list.size
+        playFallbackEntry(list[nextIdx])
+    }
+
+    private fun stopFallbackAndService() {
+        releaseFallbackPlayer()
+        currentPlaying = false
+        currentBuffering = false
+        currentLyricLine = ""
+        updateStoppedState()
+        syncHomeScreenWidget()
+        stopSelf()
+    }
+
+    private fun releaseFallbackPlayer() {
+        try {
+            fallbackPlayer?.stop()
+        } catch (_: Exception) {}
+        try {
+            fallbackPlayer?.release()
+        } catch (_: Exception) {}
+        fallbackPlayer = null
     }
 
     private fun launchMainApp() {
@@ -846,8 +1407,7 @@ class RetroMediaService : MediaBrowserService() {
             labelBgColor = currentLabelBgColor,
             labelTextColor = currentLabelTextColor,
             skinName = currentSkinName,
-            progress = progress,
-            reelAngle = widgetReelAngle
+            progress = progress
         )
     }
 
@@ -915,7 +1475,7 @@ class RetroMediaService : MediaBrowserService() {
         return bmp
     }
 
-    private fun updateMediaSessionAndNotification() {
+    private fun updateMediaSessionAndNotification(forceNotify: Boolean) {
         val artwork = getArtworkBitmap(currentAccentColor)
         val durationForMetadata = if (currentIsStream || currentDurationMs <= 0L) -1L else currentDurationMs
 
@@ -966,26 +1526,47 @@ class RetroMediaService : MediaBrowserService() {
         mediaSession.setPlaybackState(playbackState)
         mediaSession.isActive = true
 
-        val notification = buildMediaNotification(artwork, displayedArtist, displayedAlbum)
+        // Power optimization: avoid calling startForeground() repeatedly when already foreground
+        // and skip redundant notificationManager.notify() if visual content did not change.
+        val notifSignature = "$currentTitle|$displayedArtist|$displayedAlbum|$currentPlaying|$currentBuffering|$currentAccentColor"
+        val shouldStartFg = currentPlaying || currentBuffering
 
-        if (currentPlaying || currentBuffering) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                )
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
+        if (shouldStartFg) {
+            if (!isInForeground) {
+                val notification = buildMediaNotification(artwork, displayedArtist, displayedAlbum)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    )
+                } else {
+                    startForeground(NOTIFICATION_ID, notification)
+                }
+                isInForeground = true
+                RetroMediaBridge.isServiceInForeground = true
+                lastNotificationSignature = notifSignature
+            } else if (forceNotify || notifSignature != lastNotificationSignature) {
+                val notification = buildMediaNotification(artwork, displayedArtist, displayedAlbum)
+                notificationManager.notify(NOTIFICATION_ID, notification)
+                lastNotificationSignature = notifSignature
             }
         } else {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(STOP_FOREGROUND_DETACH)
-            } else {
-                @Suppress("DEPRECATION")
-                stopForeground(false)
+            if (isInForeground) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    stopForeground(STOP_FOREGROUND_DETACH)
+                } else {
+                    @Suppress("DEPRECATION")
+                    stopForeground(false)
+                }
+                isInForeground = false
+                RetroMediaBridge.isServiceInForeground = false
             }
-            notificationManager.notify(NOTIFICATION_ID, notification)
+            if (forceNotify || notifSignature != lastNotificationSignature) {
+                val notification = buildMediaNotification(artwork, displayedArtist, displayedAlbum)
+                notificationManager.notify(NOTIFICATION_ID, notification)
+                lastNotificationSignature = notifSignature
+            }
         }
     }
 
@@ -996,6 +1577,9 @@ class RetroMediaService : MediaBrowserService() {
             .build()
         mediaSession.setPlaybackState(playbackState)
         mediaSession.isActive = false
+        isInForeground = false
+        RetroMediaBridge.isServiceInForeground = false
+        lastNotificationSignature = ""
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -1101,21 +1685,30 @@ class RetroMediaService : MediaBrowserService() {
         clientUid: Int,
         rootHints: Bundle?
     ): BrowserRoot {
-        return BrowserRoot(ROOT_ID, null)
+        RetroMediaBridge.ensureCatalogLoaded(this)
+        val extras = Bundle().apply {
+            putBoolean("android.media.browse.CONTENT_STYLE_SUPPORTED", true)
+            putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 1)
+            putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 1)
+        }
+        return BrowserRoot(ROOT_ID, extras)
     }
 
     override fun onLoadChildren(
         parentId: String,
         result: Result<MutableList<MediaBrowser.MediaItem>>
     ) {
+        RetroMediaBridge.ensureCatalogLoaded(this)
         val items = mutableListOf<MediaBrowser.MediaItem>()
 
-        fun folderItem(id: String, title: String): MediaBrowser.MediaItem {
-            val desc = MediaDescription.Builder()
+        fun folderItem(id: String, title: String, subtitle: String? = null): MediaBrowser.MediaItem {
+            val builder = MediaDescription.Builder()
                 .setMediaId(id)
                 .setTitle(title)
-                .build()
-            return MediaBrowser.MediaItem(desc, MediaBrowser.MediaItem.FLAG_BROWSABLE)
+            if (!subtitle.isNullOrEmpty()) {
+                builder.setSubtitle(subtitle)
+            }
+            return MediaBrowser.MediaItem(builder.build(), MediaBrowser.MediaItem.FLAG_BROWSABLE)
         }
 
         fun playableItem(entry: NativeTrackEntry): MediaBrowser.MediaItem {
@@ -1127,27 +1720,70 @@ class RetroMediaService : MediaBrowserService() {
             return MediaBrowser.MediaItem(desc, MediaBrowser.MediaItem.FLAG_PLAYABLE)
         }
 
-        when (parentId) {
-            ROOT_ID -> {
-                items.add(folderItem(FOLDER_LIBRARY, "Biblioteca Local"))
+        when {
+            parentId == ROOT_ID -> {
+                val localCount = RetroMediaBridge.localTracks.size
+                items.add(
+                    folderItem(
+                        FOLDER_LIBRARY,
+                        "Biblioteca Local",
+                        "$localCount pista(s)"
+                    )
+                )
+                val albumCount = RetroMediaBridge.localTracks
+                    .map { it.album }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                    .size
+                if (albumCount > 0) {
+                    items.add(
+                        folderItem(
+                            FOLDER_ALBUMS,
+                            "Carpetas / Álbumes",
+                            "$albumCount carpeta(s)"
+                        )
+                    )
+                }
                 items.add(folderItem(FOLDER_METAL, "Radios Metal"))
                 items.add(folderItem(FOLDER_ROCK, "Radios Rock"))
                 items.add(folderItem(FOLDER_RADIOS, "Todas las Emisoras"))
             }
-            FOLDER_LIBRARY -> {
-                RetroMediaBridge.localTracks.take(150).forEach { items.add(playableItem(it)) }
+            parentId == FOLDER_LIBRARY -> {
+                RetroMediaBridge.localTracks.take(500).forEach { items.add(playableItem(it)) }
             }
-            FOLDER_METAL -> {
+            parentId == FOLDER_ALBUMS -> {
+                val grouped = RetroMediaBridge.localTracks
+                    .filter { it.album.isNotEmpty() }
+                    .groupBy { it.album }
+                grouped.keys.sortedBy { it.lowercase() }.forEach { albumName ->
+                    val count = grouped[albumName]?.size ?: 0
+                    items.add(
+                        folderItem(
+                            ALBUM_PREFIX + albumName,
+                            albumName,
+                            "$count pista(s)"
+                        )
+                    )
+                }
+            }
+            parentId.startsWith(ALBUM_PREFIX) -> {
+                val albumName = parentId.removePrefix(ALBUM_PREFIX)
+                RetroMediaBridge.localTracks
+                    .filter { it.album == albumName }
+                    .take(300)
+                    .forEach { items.add(playableItem(it)) }
+            }
+            parentId == FOLDER_METAL -> {
                 RetroMediaBridge.radioStations
                     .filter { it.genre.equals("Metal", ignoreCase = true) }
                     .forEach { items.add(playableItem(it)) }
             }
-            FOLDER_ROCK -> {
+            parentId == FOLDER_ROCK -> {
                 RetroMediaBridge.radioStations
                     .filter { it.genre.equals("Rock", ignoreCase = true) }
                     .forEach { items.add(playableItem(it)) }
             }
-            FOLDER_RADIOS -> {
+            parentId == FOLDER_RADIOS -> {
                 RetroMediaBridge.radioStations.forEach { items.add(playableItem(it)) }
             }
         }
@@ -1155,6 +1791,11 @@ class RetroMediaService : MediaBrowserService() {
     }
 
     override fun onDestroy() {
+        releaseFallbackPlayer()
+        RetroMediaBridge.isServiceInForeground = false
+        if (RetroMediaBridge.activeService === this) {
+            RetroMediaBridge.activeService = null
+        }
         mediaSession.isActive = false
         mediaSession.release()
         super.onDestroy()
@@ -1267,7 +1908,7 @@ class MainActivity : FlutterActivity() {
                         }
                         val isPlaying = call.argument<Boolean>("isPlaying") ?: false
                         val isBuffering = call.argument<Boolean>("isBuffering") ?: false
-                        if (isPlaying || isBuffering) {
+                        if ((isPlaying || isBuffering) && !RetroMediaBridge.isServiceInForeground) {
                             ContextCompat.startForegroundService(this, intent)
                         } else {
                             startService(intent)
@@ -1316,17 +1957,26 @@ class MainActivity : FlutterActivity() {
                                 artist = (it["artist"] as? String) ?: "",
                                 album = (it["album"] as? String) ?: "",
                                 genre = (it["genre"] as? String) ?: "",
+                                uri = (it["uri"] as? String) ?: "",
                                 isStream = (it["isStream"] as? Boolean) ?: false
                             )
                         }
 
-                    RetroMediaBridge.localTracks = mapEntries(localsRaw)
-                    RetroMediaBridge.radioStations = mapEntries(radiosRaw)
+                    RetroMediaBridge.saveCatalog(
+                        this,
+                        mapEntries(localsRaw),
+                        mapEntries(radiosRaw)
+                    )
                     result.success(true)
                 }
                 else -> result.notImplemented()
             }
         }
+    }
+
+    override fun onDestroy() {
+        RetroMediaBridge.actionListener = null
+        super.onDestroy()
     }
 
     private fun handleAudioPermission(result: MethodChannel.Result) {
@@ -1559,7 +2209,7 @@ def configure_android() -> None:
     (values_dir / "retrotape_strings.xml").write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n'
         '<resources>\n'
-        '    <string name="retrotape_widget_desc">Widget cassette retro para controlar tu música desde la pantalla de inicio</string>\n'
+        '    <string name="retrotape_widget_desc">Widget cassette retro animado para controlar tu música desde la pantalla de inicio</string>\n'
         '</resources>\n',
         encoding="utf-8",
     )

@@ -152,5 +152,9 @@ void main() {
     expect(ctrl.lockScreenLyrics, isFalse);
     await ctrl.toggleLockScreenLyrics();
     expect(ctrl.lockScreenLyrics, isTrue);
+
+    // Background / foreground lifecycle transitions stay safe
+    ctrl.setAppInForeground(false);
+    ctrl.setAppInForeground(true);
   });
 }

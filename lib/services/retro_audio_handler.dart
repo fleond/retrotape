@@ -147,13 +147,14 @@ class NativeMediaBridge {
     if (!_enabled) return;
     try {
       List<Map<String, dynamic>> serialize(List<AudioItem> list) => list
-          .take(200)
+          .take(1000)
           .map((item) => {
                 'id': item.id,
                 'title': item.title,
                 'artist': item.artist,
                 'album': item.isStream ? item.subtitle : item.folder,
                 'genre': item.genre,
+                'uri': item.uri,
                 'isStream': item.isStream,
               })
           .toList();

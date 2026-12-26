@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../models/cassette_skin.dart';
 
 class CassettePainter extends CustomPainter {
+  static final Map<String, TextPainter> _textCache = <String, TextPainter>{};
+
   final CassetteSkin skin;
   final String title;
   final String subtitle;
@@ -12,6 +14,9 @@ class CassettePainter extends CustomPainter {
   final double leftReelAngle;
   final double rightReelAngle;
   final bool isPlaying;
+  final double Function()? progressGetter;
+  final double Function()? leftAngleGetter;
+  final double Function()? rightAngleGetter;
 
   const CassettePainter({
     required this.skin,
@@ -23,7 +28,15 @@ class CassettePainter extends CustomPainter {
     required this.leftReelAngle,
     required this.rightReelAngle,
     required this.isPlaying,
+    this.progressGetter,
+    this.leftAngleGetter,
+    this.rightAngleGetter,
+    super.repaint,
   });
+
+  double get _effectiveProgress => (progressGetter?.call() ?? progress).clamp(0.0, 1.0);
+  double get _effectiveLeftAngle => leftAngleGetter?.call() ?? leftReelAngle;
+  double get _effectiveRightAngle => rightAngleGetter?.call() ?? rightReelAngle;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -84,7 +97,7 @@ class CassettePainter extends CustomPainter {
     final minTapeRadius = hubRadius * 1.18;
     final maxTapeRadius = h * 0.255;
 
-    final p = progress.clamp(0.0, 1.0);
+    final p = _effectiveProgress;
     final leftTapeRadius = sqrt(
       minTapeRadius * minTapeRadius +
           (1.0 - p) * (maxTapeRadius * maxTapeRadius - minTapeRadius * minTapeRadius),
@@ -454,15 +467,15 @@ class CassettePainter extends CustomPainter {
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        Rect.fromLTWH(meterX, h * 0.548, meterW * progress.clamp(0.0, 1.0), h * 0.018),
+        Rect.fromLTWH(meterX, h * 0.548, meterW * _effectiveProgress, h * 0.018),
         const Radius.circular(2),
       ),
       Paint()..color = skin.labelAccent,
     );
 
     // Rotating cassette hubs
-    _drawHub(canvas, leftCenter, hubR, leftReelAngle);
-    _drawHub(canvas, rightCenter, hubR, rightReelAngle);
+    _drawHub(canvas, leftCenter, hubR, _effectiveLeftAngle);
+    _drawHub(canvas, rightCenter, hubR, _effectiveRightAngle);
 
     // Diagonal acrylic glass glare
     final glarePath = Path()
@@ -680,13 +693,22 @@ class CassettePainter extends CustomPainter {
     TextAlign align = TextAlign.left,
     int maxLines = 1,
   }) {
-    final tp = TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: TextDirection.ltr,
-      textAlign: align,
-      maxLines: maxLines,
-      ellipsis: '…',
-    )..layout(minWidth: maxWidth, maxWidth: maxWidth);
+    final key =
+        '$text|${maxWidth.round()}|${style.fontSize?.toStringAsFixed(1)}|${style.color?.toARGB32()}|${style.fontWeight?.index}|${style.fontFamily}|${align.index}|$maxLines';
+    var tp = _textCache[key];
+    if (tp == null) {
+      if (_textCache.length >= 64) {
+        _textCache.clear();
+      }
+      tp = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: TextDirection.ltr,
+        textAlign: align,
+        maxLines: maxLines,
+        ellipsis: '…',
+      )..layout(minWidth: maxWidth, maxWidth: maxWidth);
+      _textCache[key] = tp;
+    }
     tp.paint(canvas, offset);
   }
 

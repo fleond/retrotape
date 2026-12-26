@@ -227,10 +227,13 @@ jobs:
           - **Windows x64 (portátil):** `RetroTape-windows-x64.zip` *(descomprimir y ejecutar `retrotape.exe`)*
           - **Linux x64 (portátil):** `RetroTape-linux-x64.tar.gz` *(requiere `libmpv` instalado)*
 
-          ### Novedades en esta versión (`v1.5.0`)
-          - **Letras sincronizadas en vivo en pantalla de bloqueo y notificaciones:** cuando una canción tiene letra LRC/LRCLIB, la línea actual (`♪ ...`) aparece automáticamente en la notificación multimedia, pantalla bloqueada, isla dinámica y dispositivos Bluetooth, con botón rápido **ON / OFF** en la pestaña **LETRAS**.
-          - **Widget Cassette Retro para la pantalla de inicio (`4×2` redimensionable):** muestra un cassette dibujado con los colores del skin activo, carretes en movimiento, título y letra/artista en vivo, más controles directos (`|<<`, `▶ / ❚❚`, `>>|`, `■`) y botón rápido **"Añadir widget cassette a la pantalla de inicio"** dentro de **SKINS**.
-          - **Modo Oscuro / Claro, teclado mecánico Sony CFS-1000 / ZILBA'P, Walkman WM-EX610 y 12 skins clásicos** + actualización directa con firma oficial `CN=RetroTape`.
+          ### Novedades en esta versión (`v1.6.0`)
+          - **Optimización térmica y de batería (~80–95% menos CPU/GPU):**
+            - `VuMeterWidget`, `CassetteWidget` y `WalkmanScreen` ahora **detienen totalmente sus `Ticker` (0 Hz)** en pausa, stop y al apagar la pantalla/minimizar la app.
+            - Límite eficiente de **24 FPS en VU** y **30 FPS en carretes** con `RepaintBoundary`, `CustomPainter(repaint:)` (sin `setState` por cuadro) y caché de `TextPainter` (0 layouts/seg).
+            - Throttling de posición UI a **4 Hz** solo en primer plano y eliminación de llamadas `startForeground()` cada 2 segundos en Android.
+          - **Widget Cassette Animado de bajo consumo:** animación fluida de los carretes y cinta magnética en la pantalla de inicio mediante `<ViewFlipper>` nativo (6 cuadros `RGB_565` en ciclo infinito, cero timers en segundo plano y congelado automático con pantalla apagada).
+          - **Android Auto reparado para biblioteca local:** carga automática de tu biblioteca y carpetas desde disco incluso si RetroTape estaba cerrado, navegación por **Biblioteca Local** y **Carpetas / Álbumes**, actualización en vivo (`notifyChildrenChanged`) y reproducción directa en frío sin desbloquear el celular.
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then

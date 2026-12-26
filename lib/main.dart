@@ -21,19 +21,27 @@ class RetroTapeApp extends StatefulWidget {
   State<RetroTapeApp> createState() => _RetroTapeAppState();
 }
 
-class _RetroTapeAppState extends State<RetroTapeApp> {
+class _RetroTapeAppState extends State<RetroTapeApp>
+    with WidgetsBindingObserver {
   late final AudioController _controller;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _controller = AudioController(
       enableAudioEngine: widget.enableAudioEngine,
     );
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _controller.setAppInForeground(state == AppLifecycleState.resumed);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
   }
