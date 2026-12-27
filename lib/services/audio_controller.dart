@@ -41,6 +41,7 @@ class AudioController extends ChangeNotifier {
   String _lastSentLyricLine = '';
   bool _isAppInForeground = true;
   bool _isDucked = false;
+  bool _disposed = false;
   bool _requestedNotificationPerm = false;
 
   List<AudioItem> _localTracks = [];
@@ -1130,7 +1131,14 @@ class AudioController extends ChangeNotifier {
   }
 
   @override
+  void notifyListeners() {
+    if (_disposed) return;
+    super.notifyListeners();
+  }
+
+  @override
   void dispose() {
+    _disposed = true;
     _persistCurrentPositionNow();
     _burstTimer?.cancel();
     for (final sub in _subs) {

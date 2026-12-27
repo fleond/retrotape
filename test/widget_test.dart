@@ -186,13 +186,15 @@ void main() {
 
     await ctrl1.playItem(tracks[1], playSfx: false);
     await ctrl1.toggleShuffle();
-    await storage.saveLastPositionMs(42000);
 
     // Pause-only must never resume an already paused deck on AudioFocus loss
     await ctrl1.pauseOnly(playSfx: false);
     expect(ctrl1.isPlaying, isFalse);
     await ctrl1.pauseOnly(playSfx: false);
     expect(ctrl1.isPlaying, isFalse);
+
+    // Simulate saved playback position right before app closes
+    await storage.saveLastPositionMs(42000);
 
     // Reopen app: second controller should restore Track Two at 42s & shuffle=true
     final ctrl2 = AudioController(storage: storage, enableAudioEngine: false);
