@@ -20,6 +20,8 @@ class NativeMediaBridge {
   Future<void> Function()? onPrev;
   Future<void> Function(Duration)? onSeek;
   Future<void> Function(String mediaId)? onPlayMediaId;
+  Future<void> Function()? onDuck;
+  Future<void> Function()? onUnduck;
 
   NativeMediaBridge({bool enableNative = true})
       : _enabled = enableNative && !kIsWeb && Platform.isAndroid {
@@ -63,6 +65,12 @@ class NativeMediaBridge {
         if (mediaId != null && mediaId.isNotEmpty) {
           await onPlayMediaId?.call(mediaId);
         }
+        break;
+      case 'duck':
+        await onDuck?.call();
+        break;
+      case 'unduck':
+        await onUnduck?.call();
         break;
     }
     return null;
@@ -117,6 +125,26 @@ class NativeMediaBridge {
     } catch (e) {
       return 'MediaService: $e';
     }
+  }
+
+  /// Requests exclusive Android AudioFocus (AUDIOFOCUS_GAIN) so other music
+  /// players (e.g. Spotify, YouTube Music in Android Auto) pause cleanly.
+  Future<bool> requestAudioFocus() async {
+    if (!_enabled) return true;
+    try {
+      final granted = await _channel.invokeMethod<bool>('requestAudioFocus');
+      return granted ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Abandons Android AudioFocus when playback stops.
+  Future<void> abandonAudioFocus() async {
+    if (!_enabled) return;
+    try {
+      await _channel.invokeMethod<bool>('abandonAudioFocus');
+    } catch (_) {}
   }
 
   /// Requests Android 8+ launcher to pin the Retro Cassette home screen widget.

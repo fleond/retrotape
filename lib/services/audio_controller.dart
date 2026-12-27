@@ -35,8 +35,12 @@ class AudioController extends ChangeNotifier {
   Timer? _burstTimer;
   DateTime _lastMediaSync = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastUiPositionNotify = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastPositionSaved = DateTime.fromMillisecondsSinceEpoch(0);
+  Duration _pendingResumePosition = Duration.zero;
+  Duration? _pendingSeekAfterOpen;
   String _lastSentLyricLine = '';
   bool _isAppInForeground = true;
+  bool _isDucked = false;
   bool _requestedNotificationPerm = false;
 
   List<AudioItem> _localTracks = [];
@@ -103,12 +107,14 @@ class AudioController extends ChangeNotifier {
 
   void _bindMediaBridge() {
     _mediaBridge.onPlay = playOrResume;
-    _mediaBridge.onPause = pause;
+    _mediaBridge.onPause = () => pauseOnly(playSfx: false);
     _mediaBridge.onTogglePlayPause = togglePlayPause;
     _mediaBridge.onStop = () => stop(playSfx: false);
     _mediaBridge.onNext = nextTrack;
     _mediaBridge.onPrev = previousTrack;
     _mediaBridge.onSeek = seek;
+    _mediaBridge.onDuck = () => _setDucked(true);
+    _mediaBridge.onUnduck = () => _setDucked(false);
     _mediaBridge.onPlayMediaId = (mediaId) async {
       final all = [..._localTracks, ..._radioStations];
       for (final item in all) {
@@ -118,6 +124,17 @@ class AudioController extends ChangeNotifier {
         }
       }
     };
+  }
+
+  Future<void> _setDucked(bool ducked) async {
+    if (_isDucked == ducked) return;
+    _isDucked = ducked;
+    await _applyEffectiveVolume();
+  }
+
+  Future<void> _applyEffectiveVolume() async {
+    final targetVol = _isDucked ? (_volume * 0.25).clamp(0.0, 100.0) : _volume;
+    await _player?.setVolume(targetVol);
   }
 
   String _currentActiveLyricLine() {
@@ -166,10 +183,18 @@ class AudioController extends ChangeNotifier {
   void setAppInForeground(bool foreground) {
     if (_isAppInForeground == foreground) return;
     _isAppInForeground = foreground;
-    if (foreground) {
+    if (!foreground) {
+      _persistCurrentPositionNow();
+    } else {
       _lastUiPositionNotify = DateTime.now();
       notifyListeners();
     }
+  }
+
+  void _persistCurrentPositionNow() {
+    final item = _currentItem;
+    if (item == null || item.isStream) return;
+    _storage.saveLastPositionMs(_position.inMilliseconds);
   }
 
   // Getters
@@ -270,6 +295,15 @@ class AudioController extends ChangeNotifier {
           _syncNativeMedia();
         }
 
+        // Persist playback position every 5 seconds for local files so closing
+        // the app resumes the exact song & timestamp.
+        if (_isPlaying &&
+            !(_currentItem?.isStream ?? true) &&
+            now.difference(_lastPositionSaved).inSeconds >= 5) {
+          _lastPositionSaved = now;
+          _storage.saveLastPositionMs(pos.inMilliseconds);
+        }
+
         // Skip redundant UI tree rebuilds when backgrounded / screen-off, and
         // throttle foreground position rebuilds to ~4 Hz (250 ms) unless lyrics changed.
         if (_isAppInForeground &&
@@ -282,6 +316,20 @@ class AudioController extends ChangeNotifier {
 
       _subs.add(player.stream.duration.listen((dur) {
         _duration = dur;
+        final pendingSeek = _pendingSeekAfterOpen;
+        if (pendingSeek != null && dur > Duration.zero) {
+          _pendingSeekAfterOpen = null;
+          final clamped = Duration(
+            milliseconds: pendingSeek.inMilliseconds.clamp(
+              0,
+              max(0, dur.inMilliseconds - 1000),
+            ),
+          );
+          if (clamped > Duration.zero) {
+            _position = clamped;
+            _player?.seek(clamped);
+          }
+        }
         _syncNativeMedia();
         notifyListeners();
       }));
@@ -319,12 +367,47 @@ class AudioController extends ChangeNotifier {
       _analogVu = await _storage.loadAnalogVu();
       _isDarkMode = await _storage.loadDarkMode();
       _lockScreenLyrics = await _storage.loadLockScreenLyrics();
+      _shuffle = await _storage.loadShuffle();
+      _repeatOne = await _storage.loadRepeatOne();
       _volume = await _storage.loadVolume();
-      await _player?.setVolume(_volume);
-      if (_currentItem == null && _localTracks.isNotEmpty) {
-        _currentItem = _localTracks.first;
-      } else if (_currentItem == null && _radioStations.isNotEmpty) {
-        _currentItem = _radioStations.first;
+      await _applyEffectiveVolume();
+
+      // Restore the exact last played track (and timestamp for local files)
+      if (_currentItem == null) {
+        final lastId = await _storage.loadLastTrackId();
+        final lastUri = await _storage.loadLastTrackUri();
+        final all = [..._localTracks, ..._radioStations];
+        AudioItem? restored;
+        if (lastId != null && lastId.isNotEmpty) {
+          for (final t in all) {
+            if (t.id == lastId) {
+              restored = t;
+              break;
+            }
+          }
+        }
+        if (restored == null && lastUri != null && lastUri.isNotEmpty) {
+          for (final t in all) {
+            if (t.uri == lastUri) {
+              restored = t;
+              break;
+            }
+          }
+        }
+        if (restored != null) {
+          _currentItem = restored;
+          if (!restored.isStream) {
+            final lastPosMs = await _storage.loadLastPositionMs();
+            if (lastPosMs > 1500) {
+              _position = Duration(milliseconds: lastPosMs);
+              _pendingResumePosition = _position;
+            }
+          }
+        } else if (_localTracks.isNotEmpty) {
+          _currentItem = _localTracks.first;
+        } else if (_radioStations.isNotEmpty) {
+          _currentItem = _radioStations.first;
+        }
       }
       if (_currentItem != null) {
         _loadOfflineLyricsFor(_currentItem!);
@@ -722,19 +805,33 @@ class AudioController extends ChangeNotifier {
     await _permissions.requestNotificationPermission();
   }
 
-  Future<void> playItem(AudioItem item, {bool playSfx = true}) async {
+  Future<void> playItem(
+    AudioItem item, {
+    bool playSfx = true,
+    Duration? startAt,
+  }) async {
     await _ensureNotificationPermission();
+    await _mediaBridge.requestAudioFocus();
+    _isDucked = false;
     _currentItem = item;
     _isEjected = false;
     _statusMessage = null;
+    _pendingResumePosition = Duration.zero;
     if (item.preferredSkinId != null) {
       _currentSkin = CassetteSkin.byId(item.preferredSkinId!);
       _storage.saveSkinId(_currentSkin.id);
     }
-    _position = Duration.zero;
+    final initialPos =
+        (!item.isStream && startAt != null && startAt > Duration.zero)
+            ? startAt
+            : Duration.zero;
+    _position = initialPos;
     _duration = Duration.zero;
+    _pendingSeekAfterOpen = initialPos > Duration.zero ? initialPos : null;
     _lastSentLyricLine = '';
     _transportMode = TapeTransportMode.playing;
+    _storage.saveLastTrack(item.id, item.uri);
+    _storage.saveLastPositionMs(initialPos.inMilliseconds);
     notifyListeners();
     await _syncNativeMedia(forceActive: true);
 
@@ -747,11 +844,12 @@ class AudioController extends ChangeNotifier {
     if (_player != null) {
       try {
         await _player!.open(Media(item.uri), play: true);
-        await _player!.setVolume(_volume);
+        await _applyEffectiveVolume();
       } catch (e) {
         _statusMessage = 'Error al abrir audio: $e';
         _transportMode = TapeTransportMode.stopped;
         _isPlaying = false;
+        _pendingSeekAfterOpen = null;
         await _mediaBridge.stopPlayback();
         notifyListeners();
       }
@@ -782,8 +880,13 @@ class AudioController extends ChangeNotifier {
     _statusMessage = null;
 
     if (_transportMode == TapeTransportMode.stopped) {
-      await playItem(_currentItem!, playSfx: false);
+      final resumeAt = _pendingResumePosition;
+      _pendingResumePosition = Duration.zero;
+      await playItem(_currentItem!, playSfx: false, startAt: resumeAt);
     } else {
+      await _mediaBridge.requestAudioFocus();
+      _isDucked = false;
+      await _applyEffectiveVolume();
       _transportMode = TapeTransportMode.playing;
       _isPlaying = true;
       await _syncNativeMedia(forceActive: true);
@@ -792,22 +895,33 @@ class AudioController extends ChangeNotifier {
     }
   }
 
-  Future<void> pause() async {
-    if (!_isPlaying && _transportMode == TapeTransportMode.paused) {
-      await playOrResume();
-      return;
+  /// Strictly pauses playback (used by AudioFocus loss / Android Auto / MediaSession).
+  /// Never accidentally resumes if already paused.
+  Future<void> pauseOnly({bool playSfx = false}) async {
+    if (!_isPlaying && _transportMode != TapeTransportMode.playing) return;
+    if (playSfx) {
+      await _sfx.play(MechanicalSound.buttonClick);
     }
-    await _sfx.play(MechanicalSound.buttonClick);
     _transportMode = TapeTransportMode.paused;
     _isPlaying = false;
+    _persistCurrentPositionNow();
     await _syncNativeMedia();
     notifyListeners();
     await _player?.pause();
   }
 
+  /// Deck PAUSE latch key: toggles between pause and resume when pressed by user.
+  Future<void> pause() async {
+    if (!_isPlaying && _transportMode == TapeTransportMode.paused) {
+      await playOrResume();
+      return;
+    }
+    await pauseOnly(playSfx: true);
+  }
+
   Future<void> togglePlayPause() async {
     if (_isPlaying) {
-      await pause();
+      await pauseOnly(playSfx: true);
     } else {
       await playOrResume();
     }
@@ -821,8 +935,13 @@ class AudioController extends ChangeNotifier {
     _transportMode = TapeTransportMode.stopped;
     _isPlaying = false;
     _isBuffering = false;
+    _isDucked = false;
     _position = Duration.zero;
+    _pendingResumePosition = Duration.zero;
+    _pendingSeekAfterOpen = null;
     _lastSentLyricLine = '';
+    _storage.saveLastPositionMs(0);
+    await _mediaBridge.abandonAudioFocus();
     await _mediaBridge.stopPlayback();
     notifyListeners();
     await _player?.stop();
@@ -837,6 +956,7 @@ class AudioController extends ChangeNotifier {
       ),
     );
     _position = clamped;
+    _storage.saveLastPositionMs(clamped.inMilliseconds);
     await _syncNativeMedia();
     notifyListeners();
     await _player?.seek(clamped);
@@ -986,19 +1106,21 @@ class AudioController extends ChangeNotifier {
   Future<void> toggleShuffle() async {
     await _sfx.play(MechanicalSound.buttonClick);
     _shuffle = !_shuffle;
+    await _storage.saveShuffle(_shuffle);
     notifyListeners();
   }
 
   Future<void> toggleRepeatOne() async {
     await _sfx.play(MechanicalSound.buttonClick);
     _repeatOne = !_repeatOne;
+    await _storage.saveRepeatOne(_repeatOne);
     notifyListeners();
   }
 
   Future<void> setVolume(double value) async {
     _volume = value.clamp(0.0, 100.0);
     notifyListeners();
-    await _player?.setVolume(_volume);
+    await _applyEffectiveVolume();
     await _storage.saveVolume(_volume);
   }
 
@@ -1009,6 +1131,7 @@ class AudioController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _persistCurrentPositionNow();
     _burstTimer?.cancel();
     for (final sub in _subs) {
       sub.cancel();

@@ -12,6 +12,11 @@ class StorageService {
   static const _kAnalogVu = 'retrotape_analog_vu_v1';
   static const _kDarkMode = 'retrotape_dark_mode_v1';
   static const _kLockScreenLyrics = 'retrotape_lockscreen_lyrics_v1';
+  static const _kLastTrackId = 'retrotape_last_track_id_v1';
+  static const _kLastTrackUri = 'retrotape_last_track_uri_v1';
+  static const _kLastPositionMs = 'retrotape_last_position_ms_v1';
+  static const _kShuffle = 'retrotape_shuffle_v1';
+  static const _kRepeatOne = 'retrotape_repeat_one_v1';
   static const _kVolume = 'retrotape_volume_v1';
 
   Future<List<AudioItem>> loadLocalTracks() async {
@@ -160,5 +165,51 @@ class StorageService {
   Future<void> saveVolume(double volume) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_kVolume, volume.clamp(0.0, 100.0));
+  }
+
+  Future<String?> loadLastTrackId() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kLastTrackId);
+  }
+
+  Future<String?> loadLastTrackUri() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kLastTrackUri);
+  }
+
+  Future<void> saveLastTrack(String id, String uri) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kLastTrackId, id);
+    await prefs.setString(_kLastTrackUri, uri);
+  }
+
+  Future<int> loadLastPositionMs() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_kLastPositionMs) ?? 0;
+  }
+
+  Future<void> saveLastPositionMs(int positionMs) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kLastPositionMs, positionMs < 0 ? 0 : positionMs);
+  }
+
+  Future<bool> loadShuffle() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kShuffle) ?? false;
+  }
+
+  Future<void> saveShuffle(bool shuffle) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kShuffle, shuffle);
+  }
+
+  Future<bool> loadRepeatOne() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kRepeatOne) ?? false;
+  }
+
+  Future<void> saveRepeatOne(bool repeatOne) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kRepeatOne, repeatOne);
   }
 }

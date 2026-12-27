@@ -227,13 +227,12 @@ jobs:
           - **Windows x64 (portátil):** `RetroTape-windows-x64.zip` *(descomprimir y ejecutar `retrotape.exe`)*
           - **Linux x64 (portátil):** `RetroTape-linux-x64.tar.gz` *(requiere `libmpv` instalado)*
 
-          ### Novedades en esta versión (`v1.6.0`)
-          - **Optimización térmica y de batería (~80–95% menos CPU/GPU):**
-            - `VuMeterWidget`, `CassetteWidget` y `WalkmanScreen` ahora **detienen totalmente sus `Ticker` (0 Hz)** en pausa, stop y al apagar la pantalla/minimizar la app.
-            - Límite eficiente de **24 FPS en VU** y **30 FPS en carretes** con `RepaintBoundary`, `CustomPainter(repaint:)` (sin `setState` por cuadro) y caché de `TextPainter` (0 layouts/seg).
-            - Throttling de posición UI a **4 Hz** solo en primer plano y eliminación de llamadas `startForeground()` cada 2 segundos en Android.
-          - **Widget Cassette Animado de bajo consumo:** animación fluida de los carretes y cinta magnética en la pantalla de inicio mediante `<ViewFlipper>` nativo (6 cuadros `RGB_565` en ciclo infinito, cero timers en segundo plano y congelado automático con pantalla apagada).
-          - **Android Auto reparado para biblioteca local:** carga automática de tu biblioteca y carpetas desde disco incluso si RetroTape estaba cerrado, navegación por **Biblioteca Local** y **Carpetas / Álbumes**, actualización en vivo (`notifyChildrenChanged`) y reproducción directa en frío sin desbloquear el celular.
+          ### Novedades en esta versión (`v1.7.0`)
+          - **Recuerda exactamente tu última canción, posición y modo de lista:** al cerrar y reabrir RetroTape (o reanudar desde Android Auto) ya no vuelve a la primera canción; restaura la última pista reproducida, el minuto exacto donde quedaste y tus ajustes de **Aleatorio** y **Repetir**.
+          - **Gestión completa de `AudioFocus` para Android Auto y celular:**
+            - Al reproducir en RetroTape solicita `AUDIOFOCUS_GAIN` exclusivo, pausando automáticamente a **Spotify, YouTube Music** u otro reproductor que estuviera sonando en Android Auto (cero audio superpuesto).
+            - Pausa automáticamente RetroTape si inicias otro reproductor o recibes una llamada/comando de voz (reanudando al terminar), baja suavemente el volumen (**ducking**) durante indicaciones GPS de **Google Maps / Waze**, y pausa al desconectar audífonos o Bluetooth.
+          - **Incluye todas las optimizaciones térmicas de `v1.6.0`, widget cassette animado, letras en bloqueo y firma oficial `CN=RetroTape`.**
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then

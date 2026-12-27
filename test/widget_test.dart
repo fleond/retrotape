@@ -8,6 +8,7 @@ import 'package:retrotape/screens/walkman_screen.dart';
 import 'package:retrotape/services/audio_controller.dart';
 import 'package:retrotape/services/library_scanner.dart';
 import 'package:retrotape/services/lyrics_service.dart';
+import 'package:retrotape/services/storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -156,5 +157,50 @@ void main() {
     // Background / foreground lifecycle transitions stay safe
     ctrl.setAppInForeground(false);
     ctrl.setAppInForeground(true);
+  });
+
+  test('AudioController persists last played track, shuffle & repeat across restarts',
+      () async {
+    final storage = StorageService();
+    const tracks = [
+      AudioItem(
+        id: 'trk_1',
+        title: 'Track One',
+        subtitle: 'Artist A',
+        uri: '/music/01.mp3',
+        isStream: false,
+      ),
+      AudioItem(
+        id: 'trk_2',
+        title: 'Track Two',
+        subtitle: 'Artist B',
+        uri: '/music/02.mp3',
+        isStream: false,
+      ),
+    ];
+    await storage.saveLocalTracks(tracks);
+
+    final ctrl1 = AudioController(storage: storage, enableAudioEngine: false);
+    addTearDown(ctrl1.dispose);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    await ctrl1.playItem(tracks[1], playSfx: false);
+    await ctrl1.toggleShuffle();
+    await storage.saveLastPositionMs(42000);
+
+    // Pause-only must never resume an already paused deck on AudioFocus loss
+    await ctrl1.pauseOnly(playSfx: false);
+    expect(ctrl1.isPlaying, isFalse);
+    await ctrl1.pauseOnly(playSfx: false);
+    expect(ctrl1.isPlaying, isFalse);
+
+    // Reopen app: second controller should restore Track Two at 42s & shuffle=true
+    final ctrl2 = AudioController(storage: storage, enableAudioEngine: false);
+    addTearDown(ctrl2.dispose);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect(ctrl2.currentItem?.id, 'trk_2');
+    expect(ctrl2.position.inMilliseconds, 42000);
+    expect(ctrl2.shuffle, isTrue);
   });
 }

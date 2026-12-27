@@ -864,8 +864,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -876,6 +878,8 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Icon
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaDescription
 import android.media.MediaMetadata
 import android.media.MediaPlayer
@@ -889,6 +893,126 @@ import android.os.Looper
 import android.service.media.MediaBrowserService
 import org.json.JSONArray
 import org.json.JSONObject
+
+object RetroAudioFocusManager {
+    private var audioManager: AudioManager? = null
+    private var focusRequest: AudioFocusRequest? = null
+    @Volatile var hasFocus: Boolean = false
+    @Volatile var resumeOnFocusGain: Boolean = false
+
+    private val listener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                // Another music app (Spotify, YouTube Music, Car Radio) took focus:
+                // pause RetroTape immediately and abandon focus so two apps never overlap.
+                hasFocus = false
+                resumeOnFocusGain = false
+                abandonFocus()
+                val svc = RetroMediaBridge.activeService
+                if (RetroMediaBridge.actionListener != null) {
+                    RetroMediaBridge.dispatch("pause")
+                } else {
+                    svc?.pauseFromExternalFocusLoss()
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                // Phone call or Google Assistant voice prompt: pause and auto-resume after.
+                hasFocus = false
+                val svc = RetroMediaBridge.activeService
+                val wasPlaying = svc?.isCurrentlyPlaying() == true
+                if (wasPlaying) {
+                    resumeOnFocusGain = true
+                    if (RetroMediaBridge.actionListener != null) {
+                        RetroMediaBridge.dispatch("pause")
+                    } else {
+                        svc?.pauseFromExternalFocusLoss()
+                    }
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                // Google Maps / Waze navigation prompt in Android Auto: duck volume politely.
+                if (RetroMediaBridge.actionListener != null) {
+                    RetroMediaBridge.dispatch("duck")
+                } else {
+                    RetroMediaBridge.activeService?.setFallbackDucked(true)
+                }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                hasFocus = true
+                if (RetroMediaBridge.actionListener != null) {
+                    RetroMediaBridge.dispatch("unduck")
+                    if (resumeOnFocusGain) {
+                        resumeOnFocusGain = false
+                        RetroMediaBridge.dispatch("play")
+                    }
+                } else {
+                    val svc = RetroMediaBridge.activeService
+                    svc?.setFallbackDucked(false)
+                    if (resumeOnFocusGain) {
+                        resumeOnFocusGain = false
+                        svc?.resumeFromExternalFocusGain()
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Always asserts AUDIOFOCUS_GAIN so any currently playing app (Spotify, YouTube Music, etc.)
+     * on the phone or Android Auto receives AUDIOFOCUS_LOSS and pauses cleanly.
+     */
+    fun requestFocus(context: Context): Boolean {
+        val am = (context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
+            ?: return true
+        audioManager = am
+        resumeOnFocusGain = false
+
+        val res = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setAcceptsDelayedFocusGain(true)
+                .setWillPauseWhenDucked(false)
+                .setOnAudioFocusChangeListener(listener, Handler(Looper.getMainLooper()))
+                .build()
+                .also { focusRequest = it }
+            am.requestAudioFocus(req)
+        } else {
+            @Suppress("DEPRECATION")
+            am.requestAudioFocus(
+                listener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN
+            )
+        }
+        hasFocus = (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        return hasFocus
+    }
+
+    fun ensureFocus(context: Context) {
+        if (!hasFocus) {
+            requestFocus(context)
+        }
+    }
+
+    fun abandonFocus() {
+        val am = audioManager ?: return
+        hasFocus = false
+        resumeOnFocusGain = false
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest?.let { am.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(listener)
+            }
+        } catch (_: Exception) {}
+    }
+}
 
 data class NativeTrackEntry(
     val id: String,
@@ -996,6 +1120,30 @@ object RetroMediaBridge {
         }
     }
 
+    fun saveLastTrack(context: Context, id: String, uri: String) {
+        try {
+            context.getSharedPreferences(FLUTTER_PREFS, Context.MODE_PRIVATE).edit()
+                .putString("flutter.retrotape_last_track_id_v1", id)
+                .putString("flutter.retrotape_last_track_uri_v1", uri)
+                .apply()
+        } catch (_: Exception) {}
+    }
+
+    fun findLastPlayedTrack(context: Context): NativeTrackEntry? {
+        ensureCatalogLoaded(context)
+        val prefs = context.getSharedPreferences(FLUTTER_PREFS, Context.MODE_PRIVATE)
+        val lastId = prefs.getString("flutter.retrotape_last_track_id_v1", null)
+        val lastUri = prefs.getString("flutter.retrotape_last_track_uri_v1", null)
+        val all = localTracks + radioStations
+        if (!lastId.isNullOrEmpty()) {
+            all.firstOrNull { it.id == lastId }?.let { return it }
+        }
+        if (!lastUri.isNullOrEmpty()) {
+            all.firstOrNull { it.uri == lastUri }?.let { return it }
+        }
+        return null
+    }
+
     private fun parseAudioJson(raw: String?, defaultIsStream: Boolean): List<NativeTrackEntry> {
         if (raw.isNullOrBlank()) return emptyList()
         return try {
@@ -1099,12 +1247,48 @@ class RetroMediaService : MediaBrowserService() {
     private var fallbackPlayer: MediaPlayer? = null
     private var fallbackTrack: NativeTrackEntry? = null
 
+    private val becomingNoisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                if (RetroMediaBridge.actionListener != null) {
+                    RetroMediaBridge.dispatch("pause")
+                } else {
+                    pauseFallback()
+                }
+            }
+        }
+    }
+
+    fun isCurrentlyPlaying(): Boolean = currentPlaying
+
+    fun pauseFromExternalFocusLoss() {
+        pauseFallback()
+    }
+
+    fun resumeFromExternalFocusGain() {
+        resumeOrStartFallback()
+    }
+
+    fun setFallbackDucked(ducked: Boolean) {
+        val vol = if (ducked) 0.25f else 1.0f
+        try {
+            fallbackPlayer?.setVolume(vol, vol)
+        } catch (_: Exception) {}
+    }
+
     override fun onCreate() {
         super.onCreate()
         RetroMediaBridge.activeService = this
         RetroMediaBridge.ensureCatalogLoaded(this)
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         ensureNotificationChannel()
+
+        val noisyFilter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(becomingNoisyReceiver, noisyFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(becomingNoisyReceiver, noisyFilter)
+        }
 
         mediaSession = MediaSession(this, "RetroTapeMediaSession").apply {
             setCallback(object : MediaSession.Callback() {
@@ -1207,6 +1391,10 @@ class RetroMediaService : MediaBrowserService() {
                 currentLabelTextColor = intent.getIntExtra(EXTRA_LABEL_TEXT_COLOR, currentLabelTextColor)
                 currentSkinName = intent.getStringExtra(EXTRA_SKIN_NAME) ?: currentSkinName
 
+                if (currentPlaying || currentBuffering) {
+                    RetroAudioFocusManager.ensureFocus(this)
+                }
+
                 updateMediaSessionAndNotification(forceNotify = false)
                 syncHomeScreenWidget()
             }
@@ -1242,6 +1430,7 @@ class RetroMediaService : MediaBrowserService() {
             }
             ACTION_STOP_SERVICE -> {
                 releaseFallbackPlayer()
+                RetroAudioFocusManager.abandonFocus()
                 currentPlaying = false
                 currentBuffering = false
                 currentLyricLine = ""
@@ -1264,8 +1453,10 @@ class RetroMediaService : MediaBrowserService() {
 
     private fun playFallbackEntry(entry: NativeTrackEntry) {
         if (entry.uri.isBlank()) return
+        RetroAudioFocusManager.requestFocus(this)
         releaseFallbackPlayer()
         fallbackTrack = entry
+        RetroMediaBridge.saveLastTrack(this, entry.id, entry.uri)
         currentTitle = entry.title
         currentArtist = entry.artist.ifEmpty { if (entry.isStream) "Radio ${entry.genre}" else entry.album }
         currentAlbum = entry.album.ifEmpty { "RetroTape" }
@@ -1316,9 +1507,11 @@ class RetroMediaService : MediaBrowserService() {
     }
 
     private fun resumeOrStartFallback() {
+        RetroAudioFocusManager.requestFocus(this)
         val mp = fallbackPlayer
         if (mp != null) {
             try {
+                mp.setVolume(1.0f, 1.0f)
                 mp.start()
                 currentPlaying = true
                 currentPositionMs = mp.currentPosition.toLong().coerceAtLeast(0L)
@@ -1328,11 +1521,12 @@ class RetroMediaService : MediaBrowserService() {
             return
         }
         RetroMediaBridge.ensureCatalogLoaded(this)
-        val first = fallbackTrack
+        val target = fallbackTrack
+            ?: RetroMediaBridge.findLastPlayedTrack(this)
             ?: RetroMediaBridge.localTracks.firstOrNull()
             ?: RetroMediaBridge.radioStations.firstOrNull()
-        if (first != null) {
-            playFallbackEntry(first)
+        if (target != null) {
+            playFallbackEntry(target)
         }
     }
 
@@ -1361,6 +1555,7 @@ class RetroMediaService : MediaBrowserService() {
 
     private fun stopFallbackAndService() {
         releaseFallbackPlayer()
+        RetroAudioFocusManager.abandonFocus()
         currentPlaying = false
         currentBuffering = false
         currentLyricLine = ""
@@ -1791,7 +1986,11 @@ class RetroMediaService : MediaBrowserService() {
     }
 
     override fun onDestroy() {
+        try {
+            unregisterReceiver(becomingNoisyReceiver)
+        } catch (_: Exception) {}
         releaseFallbackPlayer()
+        RetroAudioFocusManager.abandonFocus()
         RetroMediaBridge.isServiceInForeground = false
         if (RetroMediaBridge.activeService === this) {
             RetroMediaBridge.activeService = null
@@ -1928,6 +2127,14 @@ class MainActivity : FlutterActivity() {
                     } catch (_: Exception) {
                         result.success(false)
                     }
+                }
+                "requestAudioFocus" -> {
+                    val granted = RetroAudioFocusManager.requestFocus(this)
+                    result.success(granted)
+                }
+                "abandonAudioFocus" -> {
+                    RetroAudioFocusManager.abandonFocus()
+                    result.success(true)
                 }
                 "requestPinWidget" -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
