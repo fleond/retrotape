@@ -4,6 +4,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import '../models/cassette_skin.dart';
 import '../services/audio_controller.dart';
+import 'karaoke_screen.dart';
 
 /// Fullscreen immersive Walkman mode inspired by the metallic cobalt-blue
 /// WM-EX610 portable cassette player with brushed silver end-cap, recessed
@@ -261,6 +262,19 @@ class _WalkmanScreenState extends State<WalkmanScreen>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          _StudioPillIcon(
+                            icon: Icons.mic_external_on_rounded,
+                            tooltip: 'Modo Karaoke a pantalla completa',
+                            onTap: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) =>
+                                      KaraokeScreen(controller: ctrl),
+                                ),
+                              );
+                            },
+                          ),
+                          const SizedBox(width: 6),
                           _StudioPillIcon(
                             icon: Icons.album_rounded,
                             tooltip: 'Cambiar cassette (${ctrl.currentSkin.name})',
@@ -611,13 +625,19 @@ class _WalkmanScreenState extends State<WalkmanScreen>
 
                             const SizedBox(width: 10),
 
-                            // Classic sliding REW <-> FF recessed lever switch
+                            // Classic sliding REW <-> FF recessed lever switch (tap or hold!)
                             Expanded(
                               flex: 28,
                               child: _RewFfSlideSwitch(
                                 mode: ctrl.transportMode,
                                 onRewind: ctrl.rewindBurst,
+                                onRewindHoldStart: () =>
+                                    ctrl.startContinuousScrub(forward: false),
+                                onRewindHoldEnd: ctrl.stopContinuousScrub,
                                 onFastForward: ctrl.fastForwardBurst,
+                                onFastForwardHoldStart: () =>
+                                    ctrl.startContinuousScrub(forward: true),
+                                onFastForwardHoldEnd: ctrl.stopContinuousScrub,
                               ),
                             ),
 
@@ -1107,12 +1127,20 @@ class _EdgeTransportKey extends StatelessWidget {
 class _RewFfSlideSwitch extends StatelessWidget {
   final TapeTransportMode mode;
   final VoidCallback onRewind;
+  final VoidCallback? onRewindHoldStart;
+  final VoidCallback? onRewindHoldEnd;
   final VoidCallback onFastForward;
+  final VoidCallback? onFastForwardHoldStart;
+  final VoidCallback? onFastForwardHoldEnd;
 
   const _RewFfSlideSwitch({
     required this.mode,
     required this.onRewind,
+    this.onRewindHoldStart,
+    this.onRewindHoldEnd,
     required this.onFastForward,
+    this.onFastForwardHoldStart,
+    this.onFastForwardHoldEnd,
   });
 
   @override
@@ -1186,6 +1214,15 @@ class _RewFfSlideSwitch extends StatelessWidget {
                         HapticFeedback.mediumImpact();
                         onRewind();
                       },
+                      onLongPressStart: onRewindHoldStart == null
+                          ? null
+                          : (_) {
+                              HapticFeedback.heavyImpact();
+                              onRewindHoldStart?.call();
+                            },
+                      onLongPressEnd: onRewindHoldEnd == null
+                          ? null
+                          : (_) => onRewindHoldEnd?.call(),
                     ),
                   ),
                   Expanded(
@@ -1195,6 +1232,15 @@ class _RewFfSlideSwitch extends StatelessWidget {
                         HapticFeedback.mediumImpact();
                         onFastForward();
                       },
+                      onLongPressStart: onFastForwardHoldStart == null
+                          ? null
+                          : (_) {
+                              HapticFeedback.heavyImpact();
+                              onFastForwardHoldStart?.call();
+                            },
+                      onLongPressEnd: onFastForwardHoldEnd == null
+                          ? null
+                          : (_) => onFastForwardHoldEnd?.call(),
                     ),
                   ),
                 ],

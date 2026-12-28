@@ -12,9 +12,13 @@ class TransportDeck extends StatelessWidget {
   final bool isEjected;
   final RetroThemeColors colors;
   final VoidCallback onRewind;
+  final VoidCallback? onRewindHoldStart;
+  final VoidCallback? onRewindHoldEnd;
   final VoidCallback onStop;
   final VoidCallback onPlay;
   final VoidCallback onFastForward;
+  final VoidCallback? onFastForwardHoldStart;
+  final VoidCallback? onFastForwardHoldEnd;
   final VoidCallback onPause;
   final VoidCallback onEject;
 
@@ -24,9 +28,13 @@ class TransportDeck extends StatelessWidget {
     required this.isEjected,
     required this.colors,
     required this.onRewind,
+    this.onRewindHoldStart,
+    this.onRewindHoldEnd,
     required this.onStop,
     required this.onPlay,
     required this.onFastForward,
+    this.onFastForwardHoldStart,
+    this.onFastForwardHoldEnd,
     required this.onPause,
     required this.onEject,
   });
@@ -133,6 +141,8 @@ class TransportDeck extends StatelessWidget {
                     latched: mode == TapeTransportMode.rewind,
                     accentColor: colors.accent,
                     onPressed: onRewind,
+                    onHoldStart: onRewindHoldStart,
+                    onHoldEnd: onRewindHoldEnd,
                   ),
                   const SizedBox(width: 4),
                   _SonyPianoKey(
@@ -155,6 +165,8 @@ class TransportDeck extends StatelessWidget {
                     latched: mode == TapeTransportMode.fastForward,
                     accentColor: colors.accent,
                     onPressed: onFastForward,
+                    onHoldStart: onFastForwardHoldStart,
+                    onHoldEnd: onFastForwardHoldEnd,
                   ),
                   const SizedBox(width: 4),
                   _SonyPianoKey(
@@ -244,6 +256,8 @@ class _SonyPianoKey extends StatefulWidget {
   final bool isPlayKey;
   final bool isEjectKey;
   final VoidCallback onPressed;
+  final VoidCallback? onHoldStart;
+  final VoidCallback? onHoldEnd;
 
   const _SonyPianoKey({
     required this.icon,
@@ -252,6 +266,8 @@ class _SonyPianoKey extends StatefulWidget {
     this.isPlayKey = false,
     this.isEjectKey = false,
     required this.onPressed,
+    this.onHoldStart,
+    this.onHoldEnd,
   });
 
   @override
@@ -260,20 +276,42 @@ class _SonyPianoKey extends StatefulWidget {
 
 class _SonyPianoKeyState extends State<_SonyPianoKey> {
   bool _fingerDown = false;
+  bool _holding = false;
 
   @override
   Widget build(BuildContext context) {
-    final depressed = _fingerDown || widget.latched;
+    final depressed = _fingerDown || _holding || widget.latched;
 
     return Expanded(
       child: GestureDetector(
         onTapDown: (_) => setState(() => _fingerDown = true),
         onTapUp: (_) {
           setState(() => _fingerDown = false);
-          HapticFeedback.mediumImpact();
-          widget.onPressed();
+          if (!_holding) {
+            HapticFeedback.mediumImpact();
+            widget.onPressed();
+          }
         },
         onTapCancel: () => setState(() => _fingerDown = false),
+        onLongPressStart: widget.onHoldStart == null
+            ? null
+            : (_) {
+                HapticFeedback.heavyImpact();
+                setState(() {
+                  _holding = true;
+                  _fingerDown = true;
+                });
+                widget.onHoldStart?.call();
+              },
+        onLongPressEnd: widget.onHoldEnd == null
+            ? null
+            : (_) {
+                setState(() {
+                  _holding = false;
+                  _fingerDown = false;
+                });
+                widget.onHoldEnd?.call();
+              },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 110),
           curve: Curves.easeOutCubic,

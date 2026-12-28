@@ -340,6 +340,82 @@ class EqualizerSheet extends StatelessWidget {
                   Divider(color: c.surfaceBorder, height: 1),
                   const SizedBox(height: 12),
 
+                  // Gapless Playback + Smooth Crossfade (0-8s)
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.all_inclusive_rounded,
+                        color: (controller.gaplessEnabled ||
+                                controller.crossfadeSeconds > 0)
+                            ? c.accent
+                            : c.textMuted,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'TRANSICIONES (GAPLESS & CROSSFADE)',
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: controller.toggleGapless,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: controller.gaplessEnabled
+                                ? c.secondaryAccent.withValues(alpha: 0.18)
+                                : c.surfaceInput,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: controller.gaplessEnabled
+                                  ? c.secondaryAccent
+                                  : c.surfaceBorder,
+                            ),
+                          ),
+                          child: Text(
+                            controller.gaplessEnabled
+                                ? 'GAPLESS ON'
+                                : 'GAPLESS OFF',
+                            style: TextStyle(
+                              color: controller.gaplessEnabled
+                                  ? c.secondaryAccent
+                                  : c.textMuted,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final sec in const [0, 2, 4, 6, 8])
+                        _SleepChip(
+                          label: sec == 0 ? 'Crossfade Off' : '${sec}s fade',
+                          selected: controller.crossfadeSeconds == sec,
+                          colors: c,
+                          onTap: () => controller.setCrossfadeSeconds(sec),
+                        ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 14),
+                  Divider(color: c.surfaceBorder, height: 1),
+                  const SizedBox(height: 12),
+
                   // Sleep Timer with smooth 10s fade-out
                   Row(
                     children: [

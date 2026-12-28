@@ -178,7 +178,7 @@ class LyricsService {
       final request = await client.getUrl(uri);
       request.headers.set(
         HttpHeaders.userAgentHeader,
-        'RetroTape/1.8.0 (https://github.com/fleond/retrotape)',
+        'RetroTape/2.1.0 (https://github.com/fleond/retrotape)',
       );
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
 
@@ -208,5 +208,75 @@ class LyricsService {
     } finally {
       client.close(force: true);
     }
+  }
+
+  /// Checks whether [item] already has local sidecar, cached, or embedded lyrics.
+  Future<bool> hasAnyOfflineLyrics(AudioItem item) async {
+    if (await loadLocalSidecarLrc(item) != null) return true;
+    if (await loadCachedLyricsForItem(item) != null) return true;
+    if (await loadEmbeddedLyrics(item) != null) return true;
+    return false;
+  }
+
+  /// Selects the best LRCLIB match for [item], strongly preferring synced LRC
+  /// tracks whose duration closely matches the local audio file's duration.
+  static LyricsData? pickBestMatchForItem(
+    AudioItem item,
+    List<LyricsData> candidates,
+  ) {
+    if (candidates.isEmpty) return null;
+    final itemDurationSec =
+        item.durationMs != null && item.durationMs! > 0
+            ? item.durationMs! / 1000.0
+            : null;
+    final targetTitle = item.title.trim().toLowerCase();
+    final targetArtist = item.artist.trim().toLowerCase();
+
+    LyricsData? best;
+    double bestScore = -1e9;
+
+    for (final c in candidates) {
+      double score = 0.0;
+      if (c.hasSynced) score += 100.0;
+      if (c.trackName.trim().toLowerCase() == targetTitle) {
+        score += 35.0;
+      } else if (c.trackName.toLowerCase().contains(targetTitle) ||
+          targetTitle.contains(c.trackName.toLowerCase())) {
+        score += 15.0;
+      }
+      if (targetArtist.isNotEmpty) {
+        final candArtist = c.artistName.trim().toLowerCase();
+        if (candArtist == targetArtist) {
+          score += 30.0;
+        } else if (candArtist.contains(targetArtist) ||
+            targetArtist.contains(candArtist)) {
+          score += 15.0;
+        }
+      }
+      if (itemDurationSec != null &&
+          c.durationSeconds != null &&
+          c.durationSeconds! > 0) {
+        final diff = (itemDurationSec - c.durationSeconds!).abs();
+        if (diff <= 3.0) {
+          score += 40.0;
+        } else if (diff <= 8.0) {
+          score += 20.0;
+        } else if (diff > 25.0) {
+          score -= 35.0;
+        }
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  Future<LyricsData?> findBestOnlineMatch(AudioItem item) async {
+    final query = item.lyricsSearchQuery.trim();
+    if (query.isEmpty) return null;
+    final candidates = await searchOnline(query);
+    return pickBestMatchForItem(item, candidates);
   }
 }

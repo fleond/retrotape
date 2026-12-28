@@ -5,6 +5,7 @@ import 'package:retrotape/models/audio_item.dart';
 import 'package:retrotape/models/cassette_skin.dart';
 import 'package:retrotape/models/equalizer_model.dart';
 import 'package:retrotape/models/lyrics_model.dart';
+import 'package:retrotape/screens/karaoke_screen.dart';
 import 'package:retrotape/screens/walkman_screen.dart';
 import 'package:retrotape/services/audio_controller.dart';
 import 'package:retrotape/services/library_scanner.dart';
@@ -342,5 +343,66 @@ void main() {
     expect(station.inferredGenre, 'Metal');
     expect(station.subtitle, contains('Germany'));
     expect(station.subtitle, contains('MP3 192kbps'));
+  });
+
+  testWidgets('KaraokeScreen renders fullscreen karaoke controls cleanly',
+      (WidgetTester tester) async {
+    final ctrl = AudioController(enableAudioEngine: false);
+    addTearDown(ctrl.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(home: KaraokeScreen(controller: ctrl)),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('A-'), findsOneWidget);
+    expect(find.text('A+'), findsOneWidget);
+  });
+
+  test('Gapless, Crossfade, continuous REW/FF scrub & LRCLIB duration scoring',
+      () async {
+    final ctrl = AudioController(enableAudioEngine: false);
+    addTearDown(ctrl.dispose);
+
+    expect(ctrl.gaplessEnabled, isTrue);
+    expect(ctrl.crossfadeSeconds, 0);
+    await ctrl.toggleGapless();
+    expect(ctrl.gaplessEnabled, isFalse);
+    await ctrl.setCrossfadeSeconds(4);
+    expect(ctrl.crossfadeSeconds, 4);
+
+    // Duration-aware LRCLIB candidate scoring
+    const item = AudioItem(
+      id: 'trk_len',
+      title: 'Fear of the Dark',
+      subtitle: 'Iron Maiden',
+      uri: '/music/fear.mp3',
+      isStream: false,
+      artist: 'Iron Maiden',
+      durationMs: 438000,
+    );
+    final best = LyricsService.pickBestMatchForItem(item, const [
+      LyricsData(
+        trackName: 'Fear of the Dark',
+        artistName: 'Iron Maiden',
+        durationSeconds: 200,
+        plainLyrics: 'Short acoustic cover',
+      ),
+      LyricsData(
+        trackName: 'Fear of the Dark',
+        artistName: 'Iron Maiden',
+        durationSeconds: 439,
+        rawSyncedLyrics: '[00:10.00] I am a man who walks alone',
+        syncedLines: [
+          LyricLine(
+            timestamp: Duration(seconds: 10),
+            text: 'I am a man who walks alone',
+          ),
+        ],
+      ),
+    ]);
+    expect(best, isNotNull);
+    expect(best!.hasSynced, isTrue);
+    expect(best.durationSeconds, 439);
   });
 }

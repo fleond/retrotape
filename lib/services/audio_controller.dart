@@ -36,11 +36,27 @@ class AudioController extends ChangeNotifier {
 
   final List<StreamSubscription<dynamic>> _subs = [];
   Timer? _burstTimer;
+  Timer? _scrubTimer;
+  Timer? _fadeInTimer;
   Timer? _sleepTimer;
   Duration? _sleepTimerRemaining;
   int? _selectedSleepMinutes;
   bool _stopAfterCurrentTrack = false;
   double _sleepFadeMultiplier = 1.0;
+
+  // Gapless, smooth crossfade (0..8 s), continuous REW/FF hold & batch lyrics state
+  bool _gaplessEnabled = true;
+  int _crossfadeSeconds = 0;
+  double _crossfadeMultiplier = 1.0;
+  bool _crossfadeAdvanceTriggered = false;
+  bool _isContinuousScrubbing = false;
+  int _scrubStepCount = 0;
+
+  bool _isBatchFetchingLyrics = false;
+  bool _cancelBatchLyricsRequested = false;
+  int _batchLyricsProcessed = 0;
+  int _batchLyricsTotal = 0;
+  int _batchLyricsSaved = 0;
 
   EqualizerSettings _equalizer = const EqualizerSettings();
   bool _ignoreShortAudio = true;
@@ -182,9 +198,30 @@ class AudioController extends ChangeNotifier {
 
   Future<void> _applyEffectiveVolume() async {
     final duckMult = _isDucked ? 0.25 : 1.0;
-    final targetVol =
-        (_volume * duckMult * _sleepFadeMultiplier).clamp(0.0, 100.0);
+    final targetVol = (_volume *
+            duckMult *
+            _sleepFadeMultiplier *
+            _crossfadeMultiplier)
+        .clamp(0.0, 100.0);
     await _player?.setVolume(targetVol);
+  }
+
+  Future<void> _applyGaplessToPlayer() async {
+    final player = _player;
+    if (player == null) return;
+    final platform = player.platform;
+    if (platform is NativePlayer) {
+      try {
+        await platform.setProperty(
+          'gapless-audio',
+          _gaplessEnabled ? 'yes' : 'no',
+        );
+        await platform.setProperty(
+          'prefetch-playlist',
+          _gaplessEnabled ? 'yes' : 'no',
+        );
+      } catch (_) {}
+    }
   }
 
   Future<void> _applyEqualizerToPlayer() async {
@@ -289,6 +326,13 @@ class AudioController extends ChangeNotifier {
   bool get lockScreenLyrics => _lockScreenLyrics;
   bool get supportsHomeScreenWidget => _mediaBridge.isAndroidSupported;
   EqualizerSettings get equalizer => _equalizer;
+  bool get gaplessEnabled => _gaplessEnabled;
+  int get crossfadeSeconds => _crossfadeSeconds;
+  bool get isContinuousScrubbing => _isContinuousScrubbing;
+  bool get isBatchFetchingLyrics => _isBatchFetchingLyrics;
+  int get batchLyricsProcessed => _batchLyricsProcessed;
+  int get batchLyricsTotal => _batchLyricsTotal;
+  int get batchLyricsSaved => _batchLyricsSaved;
   bool get ignoreShortAudio => _ignoreShortAudio;
   bool get realAudioVu => _realAudioVu;
   bool get isRealAudioVuActive => _realAudioVu && _visualizerRunning;
@@ -441,10 +485,37 @@ class AudioController extends ChangeNotifier {
       }));
 
       _subs.add(player.stream.position.listen((pos) {
+        if (_isContinuousScrubbing) return;
         _position = pos;
         final activeLine = _currentActiveLyricLine();
         final lyricChanged = activeLine != _lastSentLyricLine;
         final now = DateTime.now();
+
+        // Smooth Crossfade fade-out approaching end of local track
+        if (_isPlaying &&
+            _crossfadeSeconds > 0 &&
+            !(_currentItem?.isStream ?? true) &&
+            !_repeatOne &&
+            !_stopAfterCurrentTrack &&
+            _duration.inSeconds > _crossfadeSeconds + 4) {
+          final remMs = (_duration - pos).inMilliseconds;
+          final fadeWindowMs = _crossfadeSeconds * 1000;
+          if (remMs > 0 && remMs <= fadeWindowMs) {
+            final ratio = (remMs / fadeWindowMs).clamp(0.08, 1.0);
+            if ((ratio - _crossfadeMultiplier).abs() >= 0.04) {
+              _crossfadeMultiplier = ratio;
+              _applyEffectiveVolume();
+            }
+            if (remMs <= 550 && !_crossfadeAdvanceTriggered) {
+              _crossfadeAdvanceTriggered = true;
+              nextTrack(autoAdvance: true, fadeIn: true);
+              return;
+            }
+          } else if (_crossfadeMultiplier < 0.99 && _fadeInTimer == null) {
+            _crossfadeMultiplier = 1.0;
+            _applyEffectiveVolume();
+          }
+        }
 
         // Only push native IPC when live lyric changes or on a slow 15s progress
         // cadence (MediaSession extrapolates seekbar position natively; widget
@@ -538,6 +609,8 @@ class AudioController extends ChangeNotifier {
       _isDarkMode = await _storage.loadDarkMode();
       _lockScreenLyrics = await _storage.loadLockScreenLyrics();
       _equalizer = await _storage.loadEqualizer();
+      _gaplessEnabled = await _storage.loadGapless();
+      _crossfadeSeconds = await _storage.loadCrossfadeSeconds();
       _ignoreShortAudio = await _storage.loadIgnoreShortAudio();
       _realAudioVu = await _storage.loadRealAudioVu();
       _favoriteIds = await _storage.loadFavorites();
@@ -547,6 +620,7 @@ class AudioController extends ChangeNotifier {
       _volume = await _storage.loadVolume();
       await _applyEffectiveVolume();
       await _applyEqualizerToPlayer();
+      await _applyGaplessToPlayer();
 
       // Restore the exact last played track (and timestamp for local files)
       if (_currentItem == null) {
@@ -1002,9 +1076,15 @@ class AudioController extends ChangeNotifier {
     AudioItem item, {
     bool playSfx = true,
     Duration? startAt,
+    bool fadeIn = false,
   }) async {
     await _ensureNotificationPermission();
     await _mediaBridge.requestAudioFocus();
+    _stopScrubTimerInternal();
+    _fadeInTimer?.cancel();
+    _fadeInTimer = null;
+    _crossfadeAdvanceTriggered = false;
+    _crossfadeMultiplier = (fadeIn && _crossfadeSeconds > 0) ? 0.15 : 1.0;
     _isDucked = false;
     _currentItem = item;
     _isEjected = false;
@@ -1040,6 +1120,10 @@ class AudioController extends ChangeNotifier {
         await _player!.open(Media(item.uri), play: true);
         await _applyEffectiveVolume();
         await _applyEqualizerToPlayer();
+        await _applyGaplessToPlayer();
+        if (fadeIn && _crossfadeSeconds > 0) {
+          _startCrossfadeIn();
+        }
       } catch (e) {
         _statusMessage = 'Error al abrir audio: $e';
         _transportMode = TapeTransportMode.stopped;
@@ -1127,6 +1211,11 @@ class AudioController extends ChangeNotifier {
       await _sfx.play(MechanicalSound.stopSnap);
     }
     _burstTimer?.cancel();
+    _stopScrubTimerInternal();
+    _fadeInTimer?.cancel();
+    _fadeInTimer = null;
+    _crossfadeMultiplier = 1.0;
+    _crossfadeAdvanceTriggered = false;
     _transportMode = TapeTransportMode.stopped;
     _isPlaying = false;
     _isBuffering = false;
@@ -1219,11 +1308,177 @@ class AudioController extends ChangeNotifier {
     return (_currentItem?.isStream ?? false) ? _radioStations : _localTracks;
   }
 
-  Future<void> nextTrack({bool autoAdvance = false}) async {
+  void _startCrossfadeIn() {
+    _fadeInTimer?.cancel();
+    final steps = max(8, (_crossfadeSeconds * 4).clamp(8, 24));
+    int currentStep = 0;
+    _fadeInTimer = Timer.periodic(const Duration(milliseconds: 120), (timer) {
+      if (_disposed || !_isPlaying) {
+        timer.cancel();
+        _fadeInTimer = null;
+        _crossfadeMultiplier = 1.0;
+        return;
+      }
+      currentStep++;
+      _crossfadeMultiplier =
+          (0.15 + 0.85 * (currentStep / steps)).clamp(0.15, 1.0);
+      _applyEffectiveVolume();
+      if (currentStep >= steps) {
+        timer.cancel();
+        _fadeInTimer = null;
+        _crossfadeMultiplier = 1.0;
+        _applyEffectiveVolume();
+      }
+    });
+  }
+
+  void _stopScrubTimerInternal() {
+    _scrubTimer?.cancel();
+    _scrubTimer = null;
+    _isContinuousScrubbing = false;
+    _scrubStepCount = 0;
+  }
+
+  /// Starts continuous mechanical REW / FF tape scrubbing when holding down key.
+  void startContinuousScrub({required bool forward}) {
+    final item = _currentItem;
+    if (item == null || item.isStream) return;
+    _burstTimer?.cancel();
+    _scrubTimer?.cancel();
+    _isContinuousScrubbing = true;
+    _scrubStepCount = 0;
+    _transportMode =
+        forward ? TapeTransportMode.fastForward : TapeTransportMode.rewind;
+    _sfx.play(MechanicalSound.tapeWhir);
+    notifyListeners();
+
+    _scrubTimer = Timer.periodic(const Duration(milliseconds: 220), (_) {
+      if (_disposed || !_isContinuousScrubbing) return;
+      _scrubStepCount++;
+      // Progressive acceleration just like a physical cassette deck flywheel
+      final stepSec = _scrubStepCount > 8 ? 6 : 3;
+      final delta = Duration(seconds: forward ? stepSec : -stepSec);
+      final maxMs = max(0, _duration.inMilliseconds);
+      final nextMs = (_position + delta).inMilliseconds.clamp(0, maxMs);
+      _position = Duration(milliseconds: nextMs);
+      if (_scrubStepCount % 2 == 0) {
+        _sfx.play(MechanicalSound.tapeWhir);
+      }
+      notifyListeners();
+    });
+  }
+
+  /// Finishes continuous mechanical REW / FF scrub and commits the new position.
+  Future<void> stopContinuousScrub() async {
+    if (!_isContinuousScrubbing) return;
+    final target = _position;
+    _stopScrubTimerInternal();
+    _transportMode = _isPlaying
+        ? TapeTransportMode.playing
+        : (target > Duration.zero
+            ? TapeTransportMode.paused
+            : TapeTransportMode.stopped);
+    await _sfx.play(MechanicalSound.buttonClick);
+    await seek(target);
+    notifyListeners();
+  }
+
+  Future<void> toggleGapless() async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    _gaplessEnabled = !_gaplessEnabled;
+    await _storage.saveGapless(_gaplessEnabled);
+    await _applyGaplessToPlayer();
+    notifyListeners();
+  }
+
+  Future<void> setCrossfadeSeconds(int seconds) async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    _crossfadeSeconds = seconds.clamp(0, 8);
+    _crossfadeMultiplier = 1.0;
+    _crossfadeAdvanceTriggered = false;
+    await _storage.saveCrossfadeSeconds(_crossfadeSeconds);
+    await _applyEffectiveVolume();
+    notifyListeners();
+  }
+
+  /// Batch searches and saves synchronized `.lrc` lyrics from LRCLIB for local
+  /// tracks that do not yet have sidecar, cached, or embedded lyrics.
+  Future<void> batchFetchMissingLyrics({List<AudioItem>? targetTracks}) async {
+    if (_isBatchFetchingLyrics) return;
+    final candidates = (targetTracks ?? _localTracks)
+        .where((t) => !t.isStream)
+        .toList();
+    if (candidates.isEmpty) {
+      _statusMessage = 'No hay pistas locales en la biblioteca para buscar letras.';
+      notifyListeners();
+      return;
+    }
+
+    _isBatchFetchingLyrics = true;
+    _cancelBatchLyricsRequested = false;
+    _batchLyricsProcessed = 0;
+    _batchLyricsTotal = candidates.length;
+    _batchLyricsSaved = 0;
+    notifyListeners();
+
+    try {
+      for (final track in candidates) {
+        if (_disposed || _cancelBatchLyricsRequested) break;
+        final alreadyHas = await _lyricsService.hasAnyOfflineLyrics(track);
+        if (!alreadyHas) {
+          try {
+            final match = await _lyricsService.findBestOnlineMatch(track);
+            if (match != null && !match.isEmpty) {
+              final res = await _lyricsService.saveLyricsForItem(track, match);
+              if (res.savedAnywhere) {
+                _batchLyricsSaved++;
+                if (_currentItem?.id == track.id) {
+                  _currentLyrics = match;
+                  _currentLyricsSaved = true;
+                  _lyricsSaveNote = res.savedSidecarPath != null
+                      ? 'Guardada en lote (.lrc/.txt + caché)'
+                      : 'Guardada en lote en RetroTape';
+                  if (_isPlaying || _transportMode == TapeTransportMode.paused) {
+                    _syncNativeMedia();
+                  }
+                }
+              }
+            }
+          } catch (_) {
+            // Skip failed single track and continue batch cleanly.
+          }
+          // Polite pacing so LRCLIB public API stays happy
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+        }
+        _batchLyricsProcessed++;
+        notifyListeners();
+      }
+
+      _statusMessage = _cancelBatchLyricsRequested
+          ? 'Búsqueda en lote detenida: $_batchLyricsSaved letra(s) guardadas ($_batchLyricsProcessed/$_batchLyricsTotal).'
+          : 'Lote completado: $_batchLyricsSaved letra(s) nuevas guardadas de $_batchLyricsTotal pista(s).';
+    } finally {
+      _isBatchFetchingLyrics = false;
+      _cancelBatchLyricsRequested = false;
+      notifyListeners();
+    }
+  }
+
+  void cancelBatchFetchLyrics() {
+    if (_isBatchFetchingLyrics) {
+      _cancelBatchLyricsRequested = true;
+      notifyListeners();
+    }
+  }
+
+  Future<void> nextTrack({
+    bool autoAdvance = false,
+    bool fadeIn = false,
+  }) async {
     // 1. Honor explicit Up-Next Queue first!
     if (_upNextQueue.isNotEmpty) {
       final queued = _upNextQueue.removeAt(0);
-      await playItem(queued, playSfx: !autoAdvance);
+      await playItem(queued, playSfx: !autoAdvance, fadeIn: fadeIn);
       return;
     }
 
@@ -1241,7 +1496,11 @@ class AudioController extends ChangeNotifier {
       final currentIdx = list.indexWhere((e) => e.id == _currentItem?.id);
       nextIndex = currentIdx < 0 ? 0 : (currentIdx + 1) % list.length;
     }
-    await playItem(list[nextIndex], playSfx: !autoAdvance);
+    await playItem(
+      list[nextIndex],
+      playSfx: !autoAdvance,
+      fadeIn: fadeIn,
+    );
   }
 
   Future<void> previousTrack() async {
@@ -1762,6 +2021,8 @@ class AudioController extends ChangeNotifier {
     _disposed = true;
     _persistCurrentPositionNow();
     _burstTimer?.cancel();
+    _scrubTimer?.cancel();
+    _fadeInTimer?.cancel();
     _sleepTimer?.cancel();
     _mediaBridge.stopAudioVisualizer();
     liveAudioLevels.dispose();

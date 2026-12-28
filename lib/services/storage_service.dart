@@ -16,6 +16,8 @@ class StorageService {
   static const _kDarkMode = 'retrotape_dark_mode_v1';
   static const _kLockScreenLyrics = 'retrotape_lockscreen_lyrics_v1';
   static const _kEqualizer = 'retrotape_equalizer_v1';
+  static const _kGapless = 'retrotape_gapless_v1';
+  static const _kCrossfadeSec = 'retrotape_crossfade_sec_v1';
   static const _kIgnoreShortAudio = 'retrotape_ignore_short_audio_v1';
   static const _kFavorites = 'retrotape_favorites_v1';
   static const _kMixtapes = 'retrotape_mixtapes_v1';
@@ -289,5 +291,25 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     final encoded = jsonEncode(mixtapes.map((m) => m.toJson()).toList());
     await prefs.setString(_kMixtapes, encoded);
+  }
+
+  Future<bool> loadGapless() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kGapless) ?? true;
+  }
+
+  Future<void> saveGapless(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kGapless, enabled);
+  }
+
+  Future<int> loadCrossfadeSeconds() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getInt(_kCrossfadeSec) ?? 0).clamp(0, 8);
+  }
+
+  Future<void> saveCrossfadeSeconds(int seconds) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kCrossfadeSec, seconds.clamp(0, 8));
   }
 }

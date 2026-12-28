@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/lyrics_model.dart';
+import '../screens/karaoke_screen.dart';
 import '../services/audio_controller.dart';
 import '../theme/retro_theme.dart';
 
@@ -291,76 +292,196 @@ class _LyricsPanelState extends State<LyricsPanel> {
               ),
             ),
 
-            // Toggle live synced lyrics on Lock Screen, Notification & Home Widget
+            // Toggle live synced lyrics on Lock Screen, Notification & Home Widget + Karaoke + Batch Auto-Fetch
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: ctrl.toggleLockScreenLyrics,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    color: ctrl.lockScreenLyrics
-                        ? c.accent.withValues(alpha: c.isDark ? 0.14 : 0.10)
-                        : c.surfaceInput,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: ctrl.lockScreenLyrics
-                          ? c.accent.withValues(alpha: 0.55)
-                          : c.surfaceBorder,
-                    ),
-                  ),
-                  child: Row(
+              child: Column(
+                children: [
+                  Row(
                     children: [
-                      Icon(
-                        ctrl.lockScreenLyrics
-                            ? Icons.lock_open_rounded
-                            : Icons.notifications_off_outlined,
-                        size: 16,
-                        color: ctrl.lockScreenLyrics ? c.accent : c.textMuted,
-                      ),
-                      const SizedBox(width: 8),
                       Expanded(
-                        child: Text(
-                          'Letras en bloqueo, notificaciones y widget',
-                          style: TextStyle(
-                            color: c.textPrimary,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: ctrl.toggleLockScreenLyrics,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: ctrl.lockScreenLyrics
+                                  ? c.accent.withValues(
+                                      alpha: c.isDark ? 0.14 : 0.10)
+                                  : c.surfaceInput,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: ctrl.lockScreenLyrics
+                                    ? c.accent.withValues(alpha: 0.55)
+                                    : c.surfaceBorder,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  ctrl.lockScreenLyrics
+                                      ? Icons.lock_open_rounded
+                                      : Icons.notifications_off_outlined,
+                                  size: 15,
+                                  color: ctrl.lockScreenLyrics
+                                      ? c.accent
+                                      : c.textMuted,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'Bloqueo / Widget',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: c.textPrimary,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  ctrl.lockScreenLyrics ? 'ON' : 'OFF',
+                                  style: TextStyle(
+                                    color: ctrl.lockScreenLyrics
+                                        ? c.secondaryAccent
+                                        : c.textMuted,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
+                      const SizedBox(width: 6),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: c.accent,
+                          side: BorderSide(
+                            color: c.accent.withValues(alpha: 0.65),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 7,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          visualDensity: VisualDensity.compact,
                         ),
-                        decoration: BoxDecoration(
-                          color: ctrl.lockScreenLyrics
-                              ? const Color(0xFF143023)
-                              : (c.isDark
-                                  ? const Color(0xFF1D212B)
-                                  : const Color(0xFFDDE3EC)),
-                          borderRadius: BorderRadius.circular(7),
-                        ),
-                        child: Text(
-                          ctrl.lockScreenLyrics ? 'ON' : 'OFF',
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => KaraokeScreen(controller: ctrl),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.mic_external_on_rounded, size: 15),
+                        label: const Text(
+                          'Karaoke',
                           style: TextStyle(
-                            color: ctrl.lockScreenLyrics
-                                ? const Color(0xFF42F59B)
-                                : c.textMuted,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.6,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: c.secondaryAccent,
+                          side: BorderSide(
+                            color: c.secondaryAccent.withValues(alpha: 0.65),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 7,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: ctrl.isBatchFetchingLyrics
+                            ? ctrl.cancelBatchFetchLyrics
+                            : () => ctrl.batchFetchMissingLyrics(),
+                        icon: Icon(
+                          ctrl.isBatchFetchingLyrics
+                              ? Icons.stop_rounded
+                              : Icons.cloud_download_rounded,
+                          size: 15,
+                        ),
+                        label: Text(
+                          ctrl.isBatchFetchingLyrics ? 'Parar' : 'Lote',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
                     ],
                   ),
-                ),
+                  if (ctrl.isBatchFetchingLyrics) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: c.surfaceInput,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: c.secondaryAccent.withValues(alpha: 0.55),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              SizedBox(
+                                width: 13,
+                                height: 13,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: c.secondaryAccent,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Completando letras .LRC: ${ctrl.batchLyricsProcessed}/${ctrl.batchLyricsTotal} (${ctrl.batchLyricsSaved} guardadas)',
+                                  style: TextStyle(
+                                    color: c.textPrimary,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 5),
+                          LinearProgressIndicator(
+                            value: ctrl.batchLyricsTotal > 0
+                                ? (ctrl.batchLyricsProcessed /
+                                        ctrl.batchLyricsTotal)
+                                    .clamp(0.0, 1.0)
+                                : null,
+                            minHeight: 3.5,
+                            color: c.secondaryAccent,
+                            backgroundColor: c.surfaceBorder,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
 

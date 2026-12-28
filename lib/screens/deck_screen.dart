@@ -8,6 +8,7 @@ import '../widgets/equalizer_sheet.dart';
 import '../widgets/library_panel.dart';
 import '../widgets/transport_deck.dart';
 import '../widgets/vu_meter_widget.dart';
+import 'karaoke_screen.dart';
 import 'walkman_screen.dart';
 
 class DeckScreen extends StatefulWidget {
@@ -88,6 +89,17 @@ class _DeckScreenState extends State<DeckScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => EqualizerSheet(controller: widget.controller),
+    );
+  }
+
+  void _openKaraokeMode() {
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        pageBuilder: (_, __, ___) =>
+            KaraokeScreen(controller: widget.controller),
+        transitionsBuilder: (_, anim, __, child) =>
+            FadeTransition(opacity: anim, child: child),
+      ),
     );
   }
 
@@ -302,6 +314,18 @@ class _DeckScreenState extends State<DeckScreen> {
                       ),
                     ),
                   ),
+                  const SizedBox(width: 6),
+                  GestureDetector(
+                    onTap: _openKaraokeMode,
+                    child: Tooltip(
+                      message: 'Abrir Modo Karaoke a pantalla completa',
+                      child: Icon(
+                        Icons.mic_external_on_rounded,
+                        size: 16,
+                        color: colors.accent,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -332,9 +356,13 @@ class _DeckScreenState extends State<DeckScreen> {
           isEjected: ctrl.isEjected,
           colors: colors,
           onRewind: ctrl.rewindBurst,
+          onRewindHoldStart: () => ctrl.startContinuousScrub(forward: false),
+          onRewindHoldEnd: ctrl.stopContinuousScrub,
           onStop: ctrl.stop,
           onPlay: ctrl.playOrResume,
           onFastForward: ctrl.fastForwardBurst,
+          onFastForwardHoldStart: () => ctrl.startContinuousScrub(forward: true),
+          onFastForwardHoldEnd: ctrl.stopContinuousScrub,
           onPause: ctrl.pause,
           onEject: () async {
             await ctrl.triggerEject();
