@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import '../models/cassette_skin.dart';
+import '../models/lyrics_model.dart';
 import '../services/audio_controller.dart';
 import 'karaoke_screen.dart';
 
@@ -173,6 +174,7 @@ class _WalkmanScreenState extends State<WalkmanScreen>
               final isStream = item?.isStream ?? false;
 
               String? liveLyric;
+              String? liveTranslated;
               if (ctrl.currentLyrics != null && ctrl.currentLyrics!.hasSynced) {
                 final idx = ctrl.currentLyrics!.activeIndexAt(
                   ctrl.position,
@@ -180,6 +182,7 @@ class _WalkmanScreenState extends State<WalkmanScreen>
                 );
                 if (idx >= 0 && idx < ctrl.currentLyrics!.syncedLines.length) {
                   liveLyric = ctrl.currentLyrics!.syncedLines[idx].text;
+                  liveTranslated = ctrl.currentActiveTranslatedLyricLine();
                 }
               }
 
@@ -225,16 +228,43 @@ class _WalkmanScreenState extends State<WalkmanScreen>
                           if (liveLyric != null)
                             Padding(
                               padding: const EdgeInsets.only(bottom: 3),
-                              child: Text(
-                                liveLyric,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: Color(0xFFFFE599),
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    ctrl.translationMode ==
+                                                LyricsTranslationMode
+                                                    .spanishOnly &&
+                                            liveTranslated != null
+                                        ? liveTranslated
+                                        : liveLyric,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Color(0xFFFFE599),
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  if (ctrl.translationMode ==
+                                          LyricsTranslationMode.bilingual &&
+                                      liveTranslated != null &&
+                                      liveTranslated.toLowerCase() !=
+                                          liveLyric.trim().toLowerCase())
+                                    Text(
+                                      liveTranslated,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: Color(0xFF42F59B),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        fontStyle: FontStyle.italic,
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
                           Text(

@@ -1,3 +1,9 @@
+enum LyricsTranslationMode {
+  off,
+  bilingual,
+  spanishOnly,
+}
+
 class LyricLine {
   final Duration timestamp;
   final String text;
@@ -28,6 +34,9 @@ class LyricsData {
   final String rawSyncedLyrics;
   final List<LyricLine> syncedLines;
   final String source;
+  final String translatedTitle;
+  final String translatedPlainLyrics;
+  final List<String> translatedSyncedLines;
 
   const LyricsData({
     this.id,
@@ -39,11 +48,57 @@ class LyricsData {
     this.rawSyncedLyrics = '',
     this.syncedLines = const [],
     this.source = 'LRCLIB',
+    this.translatedTitle = '',
+    this.translatedPlainLyrics = '',
+    this.translatedSyncedLines = const [],
   });
 
   bool get hasSynced => syncedLines.isNotEmpty;
   bool get hasPlain => plainLyrics.trim().isNotEmpty;
   bool get isEmpty => !hasSynced && !hasPlain;
+
+  bool get hasTranslation =>
+      translatedSyncedLines.any((l) => l.trim().isNotEmpty) ||
+      translatedPlainLyrics.trim().isNotEmpty;
+
+  String? translatedLineAt(int index) {
+    if (index < 0 || index >= translatedSyncedLines.length) return null;
+    final es = translatedSyncedLines[index].trim();
+    if (es.isEmpty || es == '♪') return null;
+    return es;
+  }
+
+  LyricsData copyWith({
+    int? id,
+    String? trackName,
+    String? artistName,
+    String? albumName,
+    double? durationSeconds,
+    String? plainLyrics,
+    String? rawSyncedLyrics,
+    List<LyricLine>? syncedLines,
+    String? source,
+    String? translatedTitle,
+    String? translatedPlainLyrics,
+    List<String>? translatedSyncedLines,
+  }) {
+    return LyricsData(
+      id: id ?? this.id,
+      trackName: trackName ?? this.trackName,
+      artistName: artistName ?? this.artistName,
+      albumName: albumName ?? this.albumName,
+      durationSeconds: durationSeconds ?? this.durationSeconds,
+      plainLyrics: plainLyrics ?? this.plainLyrics,
+      rawSyncedLyrics: rawSyncedLyrics ?? this.rawSyncedLyrics,
+      syncedLines: syncedLines ?? this.syncedLines,
+      source: source ?? this.source,
+      translatedTitle: translatedTitle ?? this.translatedTitle,
+      translatedPlainLyrics:
+          translatedPlainLyrics ?? this.translatedPlainLyrics,
+      translatedSyncedLines:
+          translatedSyncedLines ?? this.translatedSyncedLines,
+    );
+  }
 
   /// Finds the active synced lyric index for [position] (with optional [offset]).
   int activeIndexAt(Duration position, {Duration offset = Duration.zero}) {
@@ -73,6 +128,9 @@ class LyricsData {
         'plainLyrics': plainLyrics,
         'rawSyncedLyrics': rawSyncedLyrics,
         'source': source,
+        'translatedTitle': translatedTitle,
+        'translatedPlainLyrics': translatedPlainLyrics,
+        'translatedSyncedLines': translatedSyncedLines,
       };
 
   factory LyricsData.fromJson(Map<String, dynamic> json) {
@@ -80,6 +138,10 @@ class LyricsData {
         (json['syncedLyrics'] as String?) ??
         '';
     final plain = (json['plainLyrics'] as String?) ?? '';
+    final rawTranslatedLines = json['translatedSyncedLines'];
+    final parsedTranslated = rawTranslatedLines is List
+        ? rawTranslatedLines.map((e) => (e ?? '').toString()).toList()
+        : const <String>[];
     return LyricsData(
       id: (json['id'] as num?)?.toInt(),
       trackName: (json['trackName'] as String?) ??
@@ -87,12 +149,15 @@ class LyricsData {
           'Sin título',
       artistName: (json['artistName'] as String?) ?? '',
       albumName: (json['albumName'] as String?) ?? '',
-      durationSeconds: (json['duration'] as num?)?.toDouble() ??
+      durationSeconds: (json['durationSeconds'] as num?)?.toDouble() ??
           (json['durationSeconds'] as num?)?.toDouble(),
       plainLyrics: plain,
       rawSyncedLyrics: rawSynced,
       syncedLines: parseLrc(rawSynced),
       source: (json['source'] as String?) ?? 'LRCLIB',
+      translatedTitle: (json['translatedTitle'] as String?) ?? '',
+      translatedPlainLyrics: (json['translatedPlainLyrics'] as String?) ?? '',
+      translatedSyncedLines: parsedTranslated,
     );
   }
 

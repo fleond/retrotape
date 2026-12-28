@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/audio_item.dart';
 import '../models/equalizer_model.dart';
+import '../models/lyrics_model.dart';
 import '../models/mixtape_model.dart';
 
 class StorageService {
@@ -15,6 +16,7 @@ class StorageService {
   static const _kRealAudioVu = 'retrotape_real_audio_vu_v1';
   static const _kDarkMode = 'retrotape_dark_mode_v1';
   static const _kLockScreenLyrics = 'retrotape_lockscreen_lyrics_v1';
+  static const _kLyricsTranslationMode = 'retrotape_lyrics_translation_mode_v1';
   static const _kEqualizer = 'retrotape_equalizer_v1';
   static const _kGapless = 'retrotape_gapless_v1';
   static const _kCrossfadeSec = 'retrotape_crossfade_sec_v1';
@@ -311,5 +313,19 @@ class StorageService {
   Future<void> saveCrossfadeSeconds(int seconds) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_kCrossfadeSec, seconds.clamp(0, 8));
+  }
+
+  Future<LyricsTranslationMode> loadLyricsTranslationMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    final idx = prefs.getInt(_kLyricsTranslationMode) ?? 0;
+    if (idx < 0 || idx >= LyricsTranslationMode.values.length) {
+      return LyricsTranslationMode.off;
+    }
+    return LyricsTranslationMode.values[idx];
+  }
+
+  Future<void> saveLyricsTranslationMode(LyricsTranslationMode mode) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kLyricsTranslationMode, mode.index);
   }
 }

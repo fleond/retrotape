@@ -362,6 +362,57 @@ class _LyricsPanelState extends State<LyricsPanel> {
                       const SizedBox(width: 6),
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
+                          foregroundColor:
+                              ctrl.translationMode != LyricsTranslationMode.off
+                                  ? c.accent
+                                  : c.textSecondary,
+                          backgroundColor:
+                              ctrl.translationMode != LyricsTranslationMode.off
+                                  ? c.accent.withValues(alpha: 0.14)
+                                  : null,
+                          side: BorderSide(
+                            color: ctrl.translationMode !=
+                                    LyricsTranslationMode.off
+                                ? c.accent
+                                : c.surfaceBorder,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 7,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: ctrl.isTranslatingLyrics
+                            ? null
+                            : ctrl.cycleTranslationMode,
+                        icon: ctrl.isTranslatingLyrics
+                            ? SizedBox(
+                                width: 13,
+                                height: 13,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: c.accent,
+                                ),
+                              )
+                            : const Icon(Icons.translate_rounded, size: 15),
+                        label: Text(
+                          switch (ctrl.translationMode) {
+                            LyricsTranslationMode.off => 'ES',
+                            LyricsTranslationMode.bilingual => 'BI',
+                            LyricsTranslationMode.spanishOnly => 'SOLO ES',
+                          },
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
                           foregroundColor: c.accent,
                           side: BorderSide(
                             color: c.accent.withValues(alpha: 0.65),
@@ -779,7 +830,13 @@ class _LyricsPanelState extends State<LyricsPanel> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          lyrics.trackName,
+                          lyrics.translatedTitle.isNotEmpty &&
+                                  ctrl.translationMode !=
+                                      LyricsTranslationMode.off &&
+                                  lyrics.translatedTitle.toLowerCase() !=
+                                      lyrics.trackName.toLowerCase()
+                              ? '${lyrics.trackName} → ${lyrics.translatedTitle}'
+                              : lyrics.trackName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -968,22 +1025,62 @@ class _LyricsPanelState extends State<LyricsPanel> {
                             ),
                             const SizedBox(width: 10),
                             Expanded(
-                              child: Text(
-                                line.text,
-                                style: TextStyle(
-                                  color: isCurrent
-                                      ? (c.isDark
-                                          ? const Color(0xFFFFE599)
-                                          : c.accent)
-                                      : (isPast
-                                          ? c.textMuted
-                                          : c.textPrimary),
-                                  fontSize: isCurrent ? 15.5 : 13.5,
-                                  fontWeight: isCurrent
-                                      ? FontWeight.w800
-                                      : FontWeight.w500,
-                                  height: 1.35,
-                                ),
+                              child: Builder(
+                                builder: (_) {
+                                  final es = lyrics.translatedLineAt(idx);
+                                  final mode = ctrl.translationMode;
+                                  final showEsOnly = mode ==
+                                          LyricsTranslationMode.spanishOnly &&
+                                      es != null;
+                                  final showBilingual = mode ==
+                                          LyricsTranslationMode.bilingual &&
+                                      es != null &&
+                                      es.toLowerCase() !=
+                                          line.text.trim().toLowerCase();
+
+                                  return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        showEsOnly ? es : line.text,
+                                        style: TextStyle(
+                                          color: isCurrent
+                                              ? (c.isDark
+                                                  ? const Color(0xFFFFE599)
+                                                  : c.accent)
+                                              : (isPast
+                                                  ? c.textMuted
+                                                  : c.textPrimary),
+                                          fontSize: isCurrent ? 15.5 : 13.5,
+                                          fontWeight: isCurrent
+                                              ? FontWeight.w800
+                                              : FontWeight.w500,
+                                          height: 1.35,
+                                        ),
+                                      ),
+                                      if (showBilingual)
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 2),
+                                          child: Text(
+                                            es,
+                                            style: TextStyle(
+                                              color: isCurrent
+                                                  ? c.secondaryAccent
+                                                  : c.textSecondary,
+                                              fontSize: isCurrent ? 13.0 : 11.5,
+                                              fontWeight: isCurrent
+                                                  ? FontWeight.w700
+                                                  : FontWeight.w500,
+                                              fontStyle: FontStyle.italic,
+                                              height: 1.3,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  );
+                                },
                               ),
                             ),
                           ],
@@ -995,7 +1092,13 @@ class _LyricsPanelState extends State<LyricsPanel> {
               : SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
                   child: SelectableText(
-                    lyrics.plainLyrics,
+                    ctrl.translationMode != LyricsTranslationMode.off &&
+                            lyrics.translatedPlainLyrics.trim().isNotEmpty
+                        ? (ctrl.translationMode ==
+                                LyricsTranslationMode.spanishOnly
+                            ? lyrics.translatedPlainLyrics
+                            : '${lyrics.translatedPlainLyrics}\n\n——— ORIGINAL ———\n\n${lyrics.plainLyrics}')
+                        : lyrics.plainLyrics,
                     style: TextStyle(
                       color: c.textPrimary,
                       fontSize: 14,

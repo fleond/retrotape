@@ -15,6 +15,7 @@ import 'radio_browser_service.dart';
 import 'retro_audio_handler.dart';
 import 'sfx_service.dart';
 import 'storage_service.dart';
+import 'translation_service.dart';
 
 enum TapeTransportMode {
   stopped,
@@ -30,6 +31,7 @@ class AudioController extends ChangeNotifier {
   final LibraryScanner _scanner;
   final PermissionService _permissions;
   final LyricsService _lyricsService;
+  final TranslationService _translationService;
   final NativeMediaBridge _mediaBridge;
   final bool _enableAudioEngine;
   Player? _player;
@@ -100,6 +102,9 @@ class AudioController extends ChangeNotifier {
   String? _lyricsSaveNote;
   List<LyricsData> _lyricsSearchResults = [];
   bool _isLoadingLyrics = false;
+  bool _isTranslatingLyrics = false;
+  LyricsTranslationMode _translationMode = LyricsTranslationMode.off;
+  String _translatedTrackTitle = '';
   String? _lyricsError;
   int _lyricsOffsetMs = 0;
 
@@ -127,6 +132,7 @@ class AudioController extends ChangeNotifier {
     LibraryScanner? scanner,
     PermissionService? permissions,
     LyricsService? lyricsService,
+    TranslationService? translationService,
     NativeMediaBridge? mediaBridge,
     bool enableAudioEngine = true,
     String? initialStatusMessage,
@@ -134,6 +140,7 @@ class AudioController extends ChangeNotifier {
         _scanner = scanner ?? LibraryScanner(),
         _permissions = permissions ?? PermissionService(),
         _lyricsService = lyricsService ?? LyricsService(),
+        _translationService = translationService ?? TranslationService(),
         _mediaBridge =
             mediaBridge ?? NativeMediaBridge(enableNative: enableAudioEngine),
         _enableAudioEngine = enableAudioEngine,
@@ -244,7 +251,33 @@ class AudioController extends ChangeNotifier {
       offset: Duration(milliseconds: _lyricsOffsetMs),
     );
     if (idx < 0 || idx >= lyrics.syncedLines.length) return '';
-    return lyrics.syncedLines[idx].text.trim();
+    final orig = lyrics.syncedLines[idx].text.trim();
+    if (_translationMode == LyricsTranslationMode.off ||
+        !lyrics.hasTranslation) {
+      return orig;
+    }
+    final es = lyrics.translatedLineAt(idx);
+    if (es == null || es.toLowerCase() == orig.toLowerCase()) {
+      return orig;
+    }
+    if (_translationMode == LyricsTranslationMode.spanishOnly) {
+      return es;
+    }
+    return '$orig · $es';
+  }
+
+  /// Returns the Spanish translation for the currently active synced verse, if available.
+  String? currentActiveTranslatedLyricLine() {
+    if (_translationMode == LyricsTranslationMode.off) return null;
+    final lyrics = _currentLyrics;
+    if (lyrics == null || !lyrics.hasSynced || !lyrics.hasTranslation) {
+      return null;
+    }
+    final idx = lyrics.activeIndexAt(
+      _position,
+      offset: Duration(milliseconds: _lyricsOffsetMs),
+    );
+    return lyrics.translatedLineAt(idx);
   }
 
   Future<void> _syncNativeMedia({bool forceActive = false}) async {
@@ -315,6 +348,9 @@ class AudioController extends ChangeNotifier {
   List<LyricsData> get lyricsSearchResults =>
       List.unmodifiable(_lyricsSearchResults);
   bool get isLoadingLyrics => _isLoadingLyrics;
+  bool get isTranslatingLyrics => _isTranslatingLyrics;
+  LyricsTranslationMode get translationMode => _translationMode;
+  String get translatedTrackTitle => _translatedTrackTitle;
   String? get lyricsError => _lyricsError;
   int get lyricsOffsetMs => _lyricsOffsetMs;
 
@@ -608,6 +644,7 @@ class AudioController extends ChangeNotifier {
       _analogVu = await _storage.loadAnalogVu();
       _isDarkMode = await _storage.loadDarkMode();
       _lockScreenLyrics = await _storage.loadLockScreenLyrics();
+      _translationMode = await _storage.loadLyricsTranslationMode();
       _equalizer = await _storage.loadEqualizer();
       _gaplessEnabled = await _storage.loadGapless();
       _crossfadeSeconds = await _storage.loadCrossfadeSeconds();
@@ -869,48 +906,175 @@ class AudioController extends ChangeNotifier {
     _currentLyrics = null;
     _currentLyricsSaved = false;
     _lyricsSaveNote = null;
+    _translatedTrackTitle = '';
     _lyricsSearchResults = [];
     _lyricsError = null;
     _lyricsOffsetMs = 0;
     notifyListeners();
 
+    final cached = await _lyricsService.loadCachedLyricsForItem(item);
+    if (_currentItem?.id != item.id) return;
+
+    LyricsData? loaded;
+    String? note;
+
     final sidecar = await _lyricsService.loadLocalSidecarLrc(item);
     if (_currentItem?.id != item.id) return;
     if (sidecar != null) {
-      _currentLyrics = sidecar;
-      _currentLyricsSaved = true;
-      _lyricsSaveNote = 'Cargada desde ${sidecar.source}';
-      if (_isPlaying || _transportMode == TapeTransportMode.paused) {
-        _syncNativeMedia();
+      loaded = sidecar;
+      note = 'Cargada desde ${sidecar.source}';
+      // Preserve previously cached Spanish translation on top of local .lrc sidecar
+      if (cached != null && cached.hasTranslation) {
+        final sameCount =
+            cached.translatedSyncedLines.length == sidecar.syncedLines.length;
+        loaded = sidecar.copyWith(
+          translatedTitle: cached.translatedTitle,
+          translatedPlainLyrics: cached.translatedPlainLyrics,
+          translatedSyncedLines:
+              sameCount ? cached.translatedSyncedLines : const [],
+        );
       }
-      notifyListeners();
-      return;
+    } else if (cached != null) {
+      loaded = cached;
+      note = 'Guardada en memoria de RetroTape';
+    } else {
+      final embedded = await _lyricsService.loadEmbeddedLyrics(item);
+      if (_currentItem?.id != item.id) return;
+      if (embedded != null) {
+        loaded = embedded;
+        note = 'Cargada desde ${embedded.source}';
+      }
     }
 
-    final cached = await _lyricsService.loadCachedLyricsForItem(item);
-    if (_currentItem?.id != item.id) return;
-    if (cached != null) {
-      _currentLyrics = cached;
+    if (loaded != null) {
+      _currentLyrics = loaded;
       _currentLyricsSaved = true;
-      _lyricsSaveNote = 'Guardada en memoria de RetroTape';
+      _lyricsSaveNote = loaded.hasTranslation
+          ? '$note · Traducción ES en caché'
+          : note;
+      if (loaded.translatedTitle.isNotEmpty) {
+        _translatedTrackTitle = loaded.translatedTitle;
+      }
       if (_isPlaying || _transportMode == TapeTransportMode.paused) {
         _syncNativeMedia();
       }
       notifyListeners();
-      return;
-    }
 
-    final embedded = await _lyricsService.loadEmbeddedLyrics(item);
-    if (_currentItem?.id != item.id) return;
-    if (embedded != null) {
-      _currentLyrics = embedded;
-      _currentLyricsSaved = true;
-      _lyricsSaveNote = 'Cargada desde ${embedded.source}';
-      if (_isPlaying || _transportMode == TapeTransportMode.paused) {
-        _syncNativeMedia();
+      // If user left Spanish translation mode ON and this track isn't translated yet,
+      // translate silently in background and cache offline!
+      if (_translationMode != LyricsTranslationMode.off &&
+          !loaded.hasTranslation &&
+          _enableAudioEngine) {
+        unawaited(translateCurrentLyricsToSpanish(silent: true));
       }
+    }
+  }
+
+  /// Translates the active song's lyrics (or auto-fetches from LRCLIB first if missing)
+  /// into Spanish line-by-line and caches the translation offline.
+  Future<void> translateCurrentLyricsToSpanish({bool silent = false}) async {
+    final item = _currentItem;
+    if (item == null || _isTranslatingLyrics) return;
+
+    _isTranslatingLyrics = true;
+    _lyricsError = null;
+    if (!silent) {
+      await _sfx.play(MechanicalSound.buttonClick);
+    }
+    notifyListeners();
+
+    try {
+      LyricsData? lyrics = _currentLyrics;
+
+      // If no lyrics are loaded yet, try fetching synced lyrics from LRCLIB first!
+      if ((lyrics == null || lyrics.isEmpty) && !silent) {
+        final query = effectiveLyricsSearchQuery.trim();
+        if (query.isNotEmpty) {
+          try {
+            final results = await _lyricsService.searchOnline(query);
+            final best = LyricsService.pickBestMatchForItem(item, results);
+            if (_currentItem?.id != item.id) return;
+            if (best != null && !best.isEmpty) {
+              lyrics = best;
+              _currentLyrics = best;
+            }
+          } catch (_) {}
+        }
+      }
+
+      if (lyrics == null || lyrics.isEmpty) {
+        // No lyrics found anywhere — still translate the track title!
+        final titleToTranslate =
+            item.isStream && _liveIcyTitle.isNotEmpty ? _liveIcyTitle : item.title;
+        final translated =
+            await _translationService.translateTextToSpanish(titleToTranslate);
+        if (_currentItem?.id != item.id) return;
+        _translatedTrackTitle = translated;
+        if (_translationMode == LyricsTranslationMode.off) {
+          _translationMode = LyricsTranslationMode.bilingual;
+          await _storage.saveLyricsTranslationMode(_translationMode);
+        }
+        if (!silent) {
+          _statusMessage = 'Título traducido: "$translated" (sin letra en LRCLIB).';
+        }
+        notifyListeners();
+        return;
+      }
+
+      final translatedLyrics =
+          await _translationService.translateLyricsToSpanish(lyrics);
+      if (_currentItem?.id != item.id) return;
+
+      _currentLyrics = translatedLyrics;
+      _translatedTrackTitle = translatedLyrics.translatedTitle;
+      if (_translationMode == LyricsTranslationMode.off) {
+        _translationMode = LyricsTranslationMode.bilingual;
+        await _storage.saveLyricsTranslationMode(_translationMode);
+      }
+
+      // Persist translation in offline cache so future plays load in 0ms without internet!
+      await _lyricsService.saveLyricsForItem(item, translatedLyrics);
+      _currentLyricsSaved = true;
+      _lyricsSaveNote = 'Traducción al español guardada (caché offline)';
+      if (!silent) {
+        _statusMessage = 'Letra traducida al español y guardada para uso offline.';
+      }
+      if (_isPlaying || _transportMode == TapeTransportMode.paused) {
+        await _syncNativeMedia();
+      }
+    } catch (e) {
+      if (!silent) {
+        _lyricsError = 'Error al traducir al español: $e';
+      }
+    } finally {
+      _isTranslatingLyrics = false;
       notifyListeners();
     }
+  }
+
+  Future<void> setTranslationMode(LyricsTranslationMode mode) async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    _translationMode = mode;
+    await _storage.saveLyricsTranslationMode(mode);
+    if (mode != LyricsTranslationMode.off &&
+        _currentItem != null &&
+        (_currentLyrics == null || !_currentLyrics!.hasTranslation) &&
+        !_isTranslatingLyrics) {
+      unawaited(translateCurrentLyricsToSpanish(silent: false));
+    }
+    if (_isPlaying || _transportMode == TapeTransportMode.paused) {
+      await _syncNativeMedia();
+    }
+    notifyListeners();
+  }
+
+  Future<void> cycleTranslationMode() async {
+    final next = switch (_translationMode) {
+      LyricsTranslationMode.off => LyricsTranslationMode.bilingual,
+      LyricsTranslationMode.bilingual => LyricsTranslationMode.spanishOnly,
+      LyricsTranslationMode.spanishOnly => LyricsTranslationMode.off,
+    };
+    await setTranslationMode(next);
   }
 
   Future<void> searchSyncedLyrics(String query) async {

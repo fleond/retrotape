@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../models/lyrics_model.dart';
 import '../services/audio_controller.dart';
 import '../theme/retro_theme.dart';
 import '../widgets/cassette_widget.dart';
@@ -225,6 +226,7 @@ class _DeckScreenState extends State<DeckScreen> {
         ctrl.currentLyrics != null && !ctrl.currentLyrics!.isEmpty;
 
     String? liveLyricLine;
+    String? liveTranslatedLine;
     if (ctrl.currentLyrics != null && ctrl.currentLyrics!.hasSynced) {
       final idx = ctrl.currentLyrics!.activeIndexAt(
         ctrl.position,
@@ -232,6 +234,7 @@ class _DeckScreenState extends State<DeckScreen> {
       );
       if (idx >= 0 && idx < ctrl.currentLyrics!.syncedLines.length) {
         liveLyricLine = ctrl.currentLyrics!.syncedLines[idx].text;
+        liveTranslatedLine = ctrl.currentActiveTranslatedLyricLine();
       }
     }
 
@@ -299,22 +302,62 @@ class _DeckScreenState extends State<DeckScreen> {
                   Expanded(
                     child: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 220),
-                      child: Text(
-                        liveLyricLine,
-                        key: ValueKey(liveLyricLine),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: colors.isDark
-                              ? const Color(0xFFFFE599)
-                              : const Color(0xFF154B9C),
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      child: Column(
+                        key: ValueKey('$liveLyricLine|$liveTranslatedLine|${ctrl.translationMode.index}'),
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            ctrl.translationMode ==
+                                        LyricsTranslationMode.spanishOnly &&
+                                    liveTranslatedLine != null
+                                ? liveTranslatedLine
+                                : liveLyricLine,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: colors.isDark
+                                  ? const Color(0xFFFFE599)
+                                  : const Color(0xFF154B9C),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (ctrl.translationMode ==
+                                  LyricsTranslationMode.bilingual &&
+                              liveTranslatedLine != null &&
+                              liveTranslatedLine.toLowerCase() !=
+                                  liveLyricLine.trim().toLowerCase())
+                            Text(
+                              liveTranslatedLine,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.secondaryAccent,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                fontStyle: FontStyle.italic,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
                   const SizedBox(width: 6),
+                  GestureDetector(
+                    onTap: ctrl.cycleTranslationMode,
+                    child: Tooltip(
+                      message: 'Traducir letra al español (Off / Bilingüe / Solo ES)',
+                      child: Icon(
+                        Icons.translate_rounded,
+                        size: 15,
+                        color: ctrl.translationMode != LyricsTranslationMode.off
+                            ? colors.secondaryAccent
+                            : colors.textMuted,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   GestureDetector(
                     onTap: _openKaraokeMode,
                     child: Tooltip(

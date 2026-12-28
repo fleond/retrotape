@@ -227,14 +227,12 @@ jobs:
           - **Windows x64 (portátil):** `RetroTape-windows-x64.zip` *(descomprimir y ejecutar `retrotape.exe`)*
           - **Linux x64 (portátil):** `RetroTape-linux-x64.tar.gz` *(requiere `libmpv` instalado)*
 
-          ### Novedades en esta versión (`v2.1.0`)
-          - **Reproducción Gapless + Crossfade suave (`0–8 s`) + Rebobinado/Adelantado continuo:**
-            - Nuevo control en el panel **EQ** para activar **Gapless (`libmpv`)** sin cortes entre pistas y elegir **Crossfade suave (`Off / 2s / 4s / 6s / 8s`)** con atenuación y entrada progresiva.
-            - Al **mantener presionada** la tecla `REW` o `FF` (tanto en el deck **Sony CFS-1000** como en el deslizador del **Walkman WM-EX610**), la cinta gira a alta velocidad (`5.5×`) con efecto mecánico continuo y desplazamiento acelerado hasta que sueltes la tecla.
-          - **Búsqueda y guardado automático en lote de letras (`.lrc`) + Modo Karaoke Pantalla Completa:**
-            - Botón **Lote** en la pestaña **LETRAS** que recorre automáticamente tu biblioteca saltando las pistas que ya tienen letra, elige la mejor coincidencia sincronizada de LRCLIB según título, artista y duración real, y la guarda en caché + archivo `.lrc` (con barra de progreso en vivo y botón **Parar**).
-            - Nuevo **Modo Karaoke a pantalla completa** (accesible desde **LETRAS**, la cinta de letra en vivo del deck y el modo **Walkman**) con tipografía grande ajustable (`A- / A+`), auto-centrado animado, sincronización `-0.5s/+0.5s` y salto al verso con un toque.
-          - **Incluye todo lo construido hasta `v2.0.0` (Mixtapes Lado A/B, Favoritos, Cola, Radio 2.0 + ICY, EQ 10 bandas, tags ID3/FLAC, VU real, widget cassette animado, Android Auto y firma oficial `CN=RetroTape`).**
+          ### Novedades en esta versión (`v2.2.0`)
+          - **Traducción automática al Español línea por línea (Gratis y con Caché Offline):**
+            - Traduce las letras sincronizadas (`.lrc`), letras de texto y títulos al español conservando exactamente los timestamps de cada verso (Google Translate `gtx` + respaldo automático en MyMemory, sin cuentas ni API keys).
+            - Selector de 3 modos con 1 toque (**Off / Bilingüe Original + Español / Solo Español**) disponible en la pestaña **LETRAS**, **Modo Karaoke a pantalla completa**, la cinta en vivo del **Deck**, el modo **Walkman**, **Notificaciones**, **Pantalla de bloqueo** y **Widget Cassette**.
+            - Si una canción aún no tiene letra cargada, al activar traducción intenta descargarla primero automáticamente de **LRCLIB** y traducirla al vuelo; además guarda la traducción localmente para futuras reproducciones **100% offline**.
+          - **Incluye todo lo construido hasta `v2.1.0` (Gapless, Crossfade 0–8 s, REW/FF continuo, lote de letras, Karaoke pantalla completa, Mixtapes Lado A/B, Radio 2.0 + ICY, EQ 10 bandas, tags ID3/FLAC, VU real, Android Auto y firma oficial `CN=RetroTape`).**
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then

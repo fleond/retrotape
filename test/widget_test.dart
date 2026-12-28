@@ -12,6 +12,7 @@ import 'package:retrotape/services/library_scanner.dart';
 import 'package:retrotape/services/lyrics_service.dart';
 import 'package:retrotape/services/radio_browser_service.dart';
 import 'package:retrotape/services/storage_service.dart';
+import 'package:retrotape/services/translation_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -404,5 +405,34 @@ void main() {
     expect(best, isNotNull);
     expect(best!.hasSynced, isTrue);
     expect(best.durationSeconds, 439);
+  });
+
+  test('TranslationService aligns 1-to-1 lines and LyricsData caches Spanish translation',
+      () {
+    final aligned = TranslationService.alignTranslatedLines(
+      const ['End of passion play', 'Crumbling away'],
+      'Fin del juego de pasión\nDesmoronándose',
+    );
+    expect(aligned, ['Fin del juego de pasión', 'Desmoronándose']);
+
+    final data = LyricsData(
+      trackName: 'Master of Puppets',
+      artistName: 'Metallica',
+      rawSyncedLyrics: '[00:12.50] End of passion play\n[00:16.00] Crumbling away',
+      syncedLines: LyricsData.parseLrc(
+        '[00:12.50] End of passion play\n[00:16.00] Crumbling away',
+      ),
+      translatedTitle: 'Maestro de Marionetas',
+      translatedSyncedLines: aligned,
+    );
+
+    expect(data.hasTranslation, isTrue);
+    expect(data.translatedLineAt(0), 'Fin del juego de pasión');
+    expect(data.translatedLineAt(1), 'Desmoronándose');
+
+    final restored = LyricsData.fromJson(data.toJson());
+    expect(restored.hasTranslation, isTrue);
+    expect(restored.translatedTitle, 'Maestro de Marionetas');
+    expect(restored.translatedLineAt(1), 'Desmoronándose');
   });
 }

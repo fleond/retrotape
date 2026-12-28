@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../models/lyrics_model.dart';
 import '../services/audio_controller.dart';
 import '../theme/retro_theme.dart';
 
@@ -154,7 +155,14 @@ class _KaraokeScreenState extends State<KaraokeScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                item?.title ?? 'MODO KARAOKE',
+                                ctrl.translationMode !=
+                                            LyricsTranslationMode.off &&
+                                        ctrl.translatedTrackTitle.isNotEmpty &&
+                                        ctrl.translatedTrackTitle
+                                                .toLowerCase() !=
+                                            (item?.title ?? '').toLowerCase()
+                                    ? '${item?.title ?? "MODO KARAOKE"} · ${ctrl.translatedTrackTitle}'
+                                    : (item?.title ?? 'MODO KARAOKE'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -173,6 +181,71 @@ class _KaraokeScreenState extends State<KaraokeScreen> {
                                 ),
                               ),
                             ],
+                          ),
+                        ),
+                        // Spanish Translation Toggle (OFF -> Bilingüe -> Solo ES)
+                        GestureDetector(
+                          onTap: ctrl.isTranslatingLyrics
+                              ? null
+                              : ctrl.cycleTranslationMode,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: ctrl.translationMode !=
+                                      LyricsTranslationMode.off
+                                  ? c.accent.withValues(alpha: 0.2)
+                                  : c.surfaceInput,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: ctrl.translationMode !=
+                                        LyricsTranslationMode.off
+                                    ? c.accent
+                                    : c.surfaceBorder,
+                              ),
+                            ),
+                            child: ctrl.isTranslatingLyrics
+                                ? SizedBox(
+                                    width: 13,
+                                    height: 13,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: c.accent,
+                                    ),
+                                  )
+                                : Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.translate_rounded,
+                                        size: 13,
+                                        color: ctrl.translationMode !=
+                                                LyricsTranslationMode.off
+                                            ? c.accent
+                                            : c.textSecondary,
+                                      ),
+                                      const SizedBox(width: 3),
+                                      Text(
+                                        switch (ctrl.translationMode) {
+                                          LyricsTranslationMode.off => 'ES',
+                                          LyricsTranslationMode.bilingual =>
+                                            'BI',
+                                          LyricsTranslationMode.spanishOnly =>
+                                            'ES!',
+                                        },
+                                        style: TextStyle(
+                                          color: ctrl.translationMode !=
+                                                  LyricsTranslationMode.off
+                                              ? c.accent
+                                              : c.textSecondary,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                           ),
                         ),
                         // Font size controls A- / A+
@@ -362,38 +435,98 @@ class _KaraokeScreenState extends State<KaraokeScreen> {
                                               )
                                             : null,
                                       ),
-                                      child: Text(
-                                        line.text,
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          color: isCurrent
-                                              ? (c.isDark
-                                                  ? const Color(0xFFFFE599)
-                                                  : c.accent)
-                                              : (isPast
-                                                  ? c.textMuted.withValues(
-                                                      alpha: 0.55,
-                                                    )
-                                                  : c.textPrimary.withValues(
-                                                      alpha: 0.78,
-                                                    )),
-                                          fontSize: isCurrent
-                                              ? _baseFontSize + 4.0
-                                              : _baseFontSize - 2.0,
-                                          fontWeight: isCurrent
-                                              ? FontWeight.w900
-                                              : FontWeight.w600,
-                                          height: 1.32,
-                                          shadows: isCurrent && c.isDark
-                                              ? [
-                                                  Shadow(
-                                                    color: c.accent
-                                                        .withValues(alpha: 0.5),
-                                                    blurRadius: 14,
+                                      child: Builder(
+                                        builder: (_) {
+                                          final es =
+                                              lyrics.translatedLineAt(idx);
+                                          final mode = ctrl.translationMode;
+                                          final showEsOnly = mode ==
+                                                  LyricsTranslationMode
+                                                      .spanishOnly &&
+                                              es != null;
+                                          final showBilingual = mode ==
+                                                  LyricsTranslationMode
+                                                      .bilingual &&
+                                              es != null &&
+                                              es.toLowerCase() !=
+                                                  line.text
+                                                      .trim()
+                                                      .toLowerCase();
+
+                                          return Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                showEsOnly ? es : line.text,
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(
+                                                  color: isCurrent
+                                                      ? (c.isDark
+                                                          ? const Color(
+                                                              0xFFFFE599)
+                                                          : c.accent)
+                                                      : (isPast
+                                                          ? c.textMuted
+                                                              .withValues(
+                                                              alpha: 0.55,
+                                                            )
+                                                          : c.textPrimary
+                                                              .withValues(
+                                                              alpha: 0.78,
+                                                            )),
+                                                  fontSize: isCurrent
+                                                      ? _baseFontSize + 4.0
+                                                      : _baseFontSize - 2.0,
+                                                  fontWeight: isCurrent
+                                                      ? FontWeight.w900
+                                                      : FontWeight.w600,
+                                                  height: 1.32,
+                                                  shadows: isCurrent && c.isDark
+                                                      ? [
+                                                          Shadow(
+                                                            color: c.accent
+                                                                .withValues(
+                                                              alpha: 0.5,
+                                                            ),
+                                                            blurRadius: 14,
+                                                          ),
+                                                        ]
+                                                      : null,
+                                                ),
+                                              ),
+                                              if (showBilingual)
+                                                Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                    top: 4,
                                                   ),
-                                                ]
-                                              : null,
-                                        ),
+                                                  child: Text(
+                                                    es,
+                                                    textAlign: TextAlign.center,
+                                                    style: TextStyle(
+                                                      color: isCurrent
+                                                          ? c.secondaryAccent
+                                                          : c.textSecondary
+                                                              .withValues(
+                                                              alpha: isPast
+                                                                  ? 0.45
+                                                                  : 0.78,
+                                                            ),
+                                                      fontSize: isCurrent
+                                                          ? _baseFontSize - 2.0
+                                                          : _baseFontSize - 6.0,
+                                                      fontWeight: isCurrent
+                                                          ? FontWeight.w800
+                                                          : FontWeight.w500,
+                                                      fontStyle:
+                                                          FontStyle.italic,
+                                                      height: 1.28,
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          );
+                                        },
                                       ),
                                     ),
                                   );
@@ -405,7 +538,16 @@ class _KaraokeScreenState extends State<KaraokeScreen> {
                                   vertical: 20,
                                 ),
                                 child: SelectableText(
-                                  lyrics.plainLyrics,
+                                  ctrl.translationMode !=
+                                              LyricsTranslationMode.off &&
+                                          lyrics.translatedPlainLyrics
+                                              .trim()
+                                              .isNotEmpty
+                                      ? (ctrl.translationMode ==
+                                              LyricsTranslationMode.spanishOnly
+                                          ? lyrics.translatedPlainLyrics
+                                          : '${lyrics.translatedPlainLyrics}\n\n——— ORIGINAL ———\n\n${lyrics.plainLyrics}')
+                                      : lyrics.plainLyrics,
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     color: c.textPrimary,
