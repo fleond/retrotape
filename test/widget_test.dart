@@ -546,12 +546,14 @@ void main() {
         isStream: false,
       ),
     ];
-    await storage.saveLocalTracks(tracks);
+    await tester.runAsync(() => storage.saveLocalTracks(tracks));
 
     final ctrl = AudioController(storage: storage, enableAudioEngine: false);
     addTearDown(ctrl.dispose);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    await ctrl.playItem(tracks[0], playSfx: false);
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await ctrl.playItem(tracks[0], playSfx: false);
+    });
 
     await tester.pumpWidget(MaterialApp(home: DeckScreen(controller: ctrl)));
     await tester.pump(const Duration(milliseconds: 120));
@@ -566,11 +568,17 @@ void main() {
 
     // Tap big NEXT piano key -> advances to Second Song
     await tester.tap(find.byIcon(Icons.skip_next_rounded));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 30)),
+    );
     await tester.pump(const Duration(milliseconds: 100));
     expect(ctrl.currentItem?.id, 'desk_2');
 
     // Tap big PREV piano key -> returns to First Song
     await tester.tap(find.byIcon(Icons.skip_previous_rounded));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 30)),
+    );
     await tester.pump(const Duration(milliseconds: 100));
     expect(ctrl.currentItem?.id, 'desk_1');
   });
