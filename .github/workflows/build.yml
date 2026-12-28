@@ -227,17 +227,17 @@ jobs:
           - **Windows x64 (portátil):** `RetroTape-windows-x64.zip` *(descomprimir y ejecutar `retrotape.exe`)*
           - **Linux x64 (portátil):** `RetroTape-linux-x64.tar.gz` *(requiere `libmpv` instalado)*
 
-          ### Novedades en esta versión (`v1.8.0`)
-          - **Ecualizador Gráfico Hi-Fi de 10 Bandas + Efectos de Cinta Analógica (`libmpv` DSP):**
-            - 10 bandas reales (`31 Hz` a `16 kHz`), control de **Preamp (`-6..+6 dB`)** y 8 presets (*Flat, Rock, Metal, Cinta XLII, Bass Boost, Voces, Jazz/Club, 80s Synth*) — funciona en **Android, Windows y Linux**.
-            - Modos **Cinta Analógica (Calidez Dolby B)** y **Normalizar volumen (`dynaudnorm`)** en tiempo real.
-            - **Temporizador de apagado (Sleep Timer):** `15 / 30 / 45 / 60 min` o *"Al terminar esta pista"*, con **fade-out suave de 10 segundos** antes de detener la cinta.
-          - **Metadatos Reales (ID3 / FLAC / M4A) + Carátulas + Letras Embebidas:**
-            - Lectura real de **Título, Artista, Álbum, Año, Género, # de Pista y Duración** con `audio_metadata_reader` (Dart puro multiplataforma) y orden natural de álbumes por número de pista.
-            - Extracción y caché automática de **carátulas embebidas**, visibles en el deck, la biblioteca, la pantalla de bloqueo, las notificaciones y **Android Auto**.
-            - Carga automática de **letras embebidas (`USLT`/`SYLT`)** dentro de tus archivos de audio sin conexión.
-            - **Filtro inteligente `Ignorar <15s`** para excluir notas de voz o tonos cortos al escanear carpetas.
-          - **Incluye todas las mejoras de `v1.7.0` (`AudioFocus`, persistencia de pista/posición, widget cassette animado, optimización térmica) y firma oficial `CN=RetroTape`.**
+          ### Novedades en esta versión (`v2.0.0` — Edición Audiófila Completa)
+          - **Mixtapes (Lado A / Lado B reales) + Favoritos (`♥`) + Cola "A continuación":**
+            - Nueva pestaña **CINTAS** para crear cassettes personalizados eligiendo tu skin retro favorito y separando pistas entre **Lado A** y **Lado B**; al girar el cassette cambia realmente al otro lado de la cinta.
+            - Marca canciones y emisoras con **♥ Favoritos**, gestiona la **Cola de reproducción** con arrastrar y soltar, y navega **Favoritos** y **Mixtapes** directamente en **Android Auto**.
+          - **Radio 2.0 — Metadatos ICY en vivo + Explorador Mundial (`Radio-Browser API`):**
+            - Muestra en vivo sobre la etiqueta del cassette, la notificación y el widget el **nombre exacto de la canción que está sonando en la radio online** (y al abrir **LETRAS** busca esa canción en 1 toque).
+            - Nuevo botón **Explorar +30k radios** con búsqueda global gratis por género o nombre (*Rock, Metal, 80s, Classic Rock, Synthwave, Jazz, Latin, Blues*), escucha previa y guardado directo.
+          - **Medidor VU Reactivo al Audio Real + Modo Claro 100% Pulido:**
+            - Activa opcionalmente el **VU Reactivo al Audio Real** en Android (desde el panel **EQ**) para que las agujas analógicas y barras LED respondan al nivel RMS real de tu música, apagándose automáticamente en pausa y segundo plano (0% consumo en reposo).
+            - Pulido completo de colores en **Modo Claro** para `LyricsPanel` y diálogos.
+          - **Incluye todo lo construido en `v1.0–v1.8`: EQ 10 bandas `libmpv` + Dolby B + Sleep Timer, tags ID3/FLAC y carátulas reales, Walkman WM-EX610, Sony CFS-1000, widget cassette animado, `AudioFocus` y firma persistente `CN=RetroTape`.**
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then

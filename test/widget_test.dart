@@ -9,6 +9,7 @@ import 'package:retrotape/screens/walkman_screen.dart';
 import 'package:retrotape/services/audio_controller.dart';
 import 'package:retrotape/services/library_scanner.dart';
 import 'package:retrotape/services/lyrics_service.dart';
+import 'package:retrotape/services/radio_browser_service.dart';
 import 'package:retrotape/services/storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -262,5 +263,84 @@ void main() {
     expect(roundTrip.trackNumber, 8);
     expect(roundTrip.year, 1982);
     expect(roundTrip.durationMs, 431000);
+  });
+
+  test('Mixtapes (Side A/B), Favorites, and Up-Next Queue work end-to-end',
+      () async {
+    final storage = StorageService();
+    const tracks = [
+      AudioItem(
+        id: 't1',
+        title: 'Side A Song',
+        subtitle: 'Band A',
+        uri: '/music/a.mp3',
+        isStream: false,
+      ),
+      AudioItem(
+        id: 't2',
+        title: 'Side B Song',
+        subtitle: 'Band B',
+        uri: '/music/b.mp3',
+        isStream: false,
+      ),
+      AudioItem(
+        id: 't3',
+        title: 'Queued Song',
+        subtitle: 'Band C',
+        uri: '/music/c.mp3',
+        isStream: false,
+      ),
+    ];
+    await storage.saveLocalTracks(tracks);
+
+    final ctrl = AudioController(storage: storage, enableAudioEngine: false);
+    addTearDown(ctrl.dispose);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    // Favorites
+    await ctrl.toggleFavorite('t2');
+    expect(ctrl.isFavorite('t2'), isTrue);
+    expect(ctrl.favoriteTracks.length, 1);
+
+    // Mixtape with Side A and Side B
+    final mix = await ctrl.createMixtape(
+      name: 'Roadtrip 86',
+      skinId: 'maxell_xliis_86',
+      sideATrackIds: ['t1'],
+      sideBTrackIds: ['t2'],
+    );
+    await ctrl.playMixtape(mix, sideB: false);
+    expect(ctrl.currentItem?.id, 't1');
+    expect(ctrl.isSideB, isFalse);
+    expect(ctrl.currentSkin.id, 'maxell_xliis_86');
+
+    // Flipping cassette switches to real Side B track!
+    await ctrl.flipSide();
+    expect(ctrl.isSideB, isTrue);
+    expect(ctrl.currentItem?.id, 't2');
+
+    // Up-Next queue takes precedence on nextTrack()
+    ctrl.enqueueNext(tracks[2]);
+    expect(ctrl.upNextQueue.length, 1);
+    await ctrl.nextTrack();
+    expect(ctrl.currentItem?.id, 't3');
+    expect(ctrl.upNextQueue, isEmpty);
+  });
+
+  test('RadioBrowserStation parses API payload and infers genre cleanly', () {
+    final station = RadioBrowserStation.fromJson({
+      'stationuuid': 'abc-123',
+      'name': 'Heavy Metal Thunder FM',
+      'url_resolved': 'https://stream.example.com/metal.mp3',
+      'country': 'Germany',
+      'tags': 'heavy metal,thrash,rock',
+      'codec': 'mp3',
+      'bitrate': 192,
+      'votes': 950,
+    });
+    expect(station.name, 'Heavy Metal Thunder FM');
+    expect(station.inferredGenre, 'Metal');
+    expect(station.subtitle, contains('Germany'));
+    expect(station.subtitle, contains('MP3 192kbps'));
   });
 }

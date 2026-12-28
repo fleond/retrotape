@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import '../theme/retro_theme.dart';
@@ -44,6 +45,8 @@ class VuMeterWidget extends StatefulWidget {
   final bool analogMode;
   final RetroThemeColors colors;
   final VoidCallback onToggleMode;
+  final ValueListenable<(double, double)>? liveAudioLevels;
+  final bool useRealAudioLevels;
 
   const VuMeterWidget({
     super.key,
@@ -53,6 +56,8 @@ class VuMeterWidget extends StatefulWidget {
     required this.analogMode,
     required this.colors,
     required this.onToggleMode,
+    this.liveAudioLevels,
+    this.useRealAudioLevels = false,
   });
 
   @override
@@ -114,19 +119,25 @@ class _VuMeterWidgetState extends State<VuMeterWidget>
     double targetR = 0.0;
 
     if (widget.isPlaying && !widget.isBuffering && volFactor > 0.01) {
-      final beat = 0.5 + 0.5 * sin(_time * 6.8);
-      final groove = 0.5 + 0.5 * sin(_time * 13.7 + 0.9);
-      final shimmerL = _rng.nextDouble() * 0.24;
-      final shimmerR = _rng.nextDouble() * 0.24;
+      if (widget.useRealAudioLevels && widget.liveAudioLevels != null) {
+        final (rawL, rawR) = widget.liveAudioLevels!.value;
+        targetL = (rawL * (0.35 + 0.65 * volFactor)).clamp(0.02, 1.0);
+        targetR = (rawR * (0.35 + 0.65 * volFactor)).clamp(0.02, 1.0);
+      } else {
+        final beat = 0.5 + 0.5 * sin(_time * 6.8);
+        final groove = 0.5 + 0.5 * sin(_time * 13.7 + 0.9);
+        final shimmerL = _rng.nextDouble() * 0.24;
+        final shimmerR = _rng.nextDouble() * 0.24;
 
-      targetL = ((0.30 + 0.36 * beat + 0.18 * groove + shimmerL) * volFactor)
-          .clamp(0.04, 0.98);
-      targetR = ((0.28 +
-                  0.34 * (0.5 + 0.5 * sin(_time * 6.8 + 0.45)) +
-                  0.20 * (0.5 + 0.5 * cos(_time * 11.9)) +
-                  shimmerR) *
-              volFactor)
-          .clamp(0.04, 0.98);
+        targetL = ((0.30 + 0.36 * beat + 0.18 * groove + shimmerL) * volFactor)
+            .clamp(0.04, 0.98);
+        targetR = ((0.28 +
+                    0.34 * (0.5 + 0.5 * sin(_time * 6.8 + 0.45)) +
+                    0.20 * (0.5 + 0.5 * cos(_time * 11.9)) +
+                    shimmerR) *
+                volFactor)
+            .clamp(0.04, 0.98);
+      }
     } else if (widget.isBuffering) {
       final pulse = 0.14 + 0.08 * sin(_time * 5.0);
       targetL = pulse;

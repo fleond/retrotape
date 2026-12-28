@@ -322,6 +322,20 @@ class EqualizerSheet extends StatelessWidget {
                     ],
                   ),
 
+                  const SizedBox(height: 8),
+
+                  // Real Audio-Reactive VU Meter toggle (Android Visualizer with 0% background cost)
+                  _FeatureToggleCard(
+                    icon: Icons.speed_rounded,
+                    title: 'Medidor VU Reactivo al Audio Real',
+                    subtitle: controller.realAudioVu
+                        ? 'Activo: agujas responden al audio real (Android)'
+                        : 'Opcional: usa nivel real del audio (nunca graba voz)',
+                    active: controller.realAudioVu,
+                    colors: c,
+                    onTap: controller.toggleRealAudioVu,
+                  ),
+
                   const SizedBox(height: 14),
                   Divider(color: c.surfaceBorder, height: 1),
                   const SizedBox(height: 12),

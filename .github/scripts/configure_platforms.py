@@ -1027,6 +1027,13 @@ data class NativeTrackEntry(
     val isStream: Boolean
 )
 
+data class NativeMixtapeEntry(
+    val id: String,
+    val name: String,
+    val sideAIds: List<String>,
+    val sideBIds: List<String>
+)
+
 object RetroMediaBridge {
     private const val AUTO_CATALOG_PREFS = "retrotape_auto_catalog"
     private const val FLUTTER_PREFS = "FlutterSharedPreferences"
@@ -1037,6 +1044,8 @@ object RetroMediaBridge {
     @Volatile var isServiceInForeground: Boolean = false
     @Volatile var localTracks: List<NativeTrackEntry> = emptyList()
     @Volatile var radioStations: List<NativeTrackEntry> = emptyList()
+    @Volatile var favoriteIds: Set<String> = emptySet()
+    @Volatile var mixtapes: List<NativeMixtapeEntry> = emptyList()
 
     fun dispatch(action: String, seekMs: Long? = null, mediaId: String? = null) {
         mainHandler.post {
@@ -1047,10 +1056,14 @@ object RetroMediaBridge {
     fun saveCatalog(
         context: Context,
         locals: List<NativeTrackEntry>,
-        radios: List<NativeTrackEntry>
+        radios: List<NativeTrackEntry>,
+        favorites: Set<String> = favoriteIds,
+        mixtapeList: List<NativeMixtapeEntry> = mixtapes
     ) {
         localTracks = locals
         radioStations = radios
+        favoriteIds = favorites
+        mixtapes = mixtapeList
         try {
             fun toJson(list: List<NativeTrackEntry>): String {
                 val arr = JSONArray()
@@ -1069,9 +1082,28 @@ object RetroMediaBridge {
                 return arr.toString()
             }
 
+            val favArr = JSONArray()
+            for (fid in favorites) favArr.put(fid)
+
+            val mixArr = JSONArray()
+            for (m in mixtapeList) {
+                val obj = JSONObject()
+                obj.put("id", m.id)
+                obj.put("name", m.name)
+                val aArr = JSONArray()
+                for (id in m.sideAIds) aArr.put(id)
+                val bArr = JSONArray()
+                for (id in m.sideBIds) bArr.put(id)
+                obj.put("sideATrackIds", aArr)
+                obj.put("sideBTrackIds", bArr)
+                mixArr.put(obj)
+            }
+
             context.getSharedPreferences(AUTO_CATALOG_PREFS, Context.MODE_PRIVATE).edit()
                 .putString("localTracksJson", toJson(locals))
                 .putString("radioStationsJson", toJson(radios))
+                .putString("favoriteIdsJson", favArr.toString())
+                .putString("mixtapesJson", mixArr.toString())
                 .apply()
         } catch (_: Exception) {}
 
@@ -1121,6 +1153,67 @@ object RetroMediaBridge {
                     radioStations = fromAuto
                 }
             }
+        }
+
+        if (favoriteIds.isEmpty()) {
+            try {
+                val rawFav = context.getSharedPreferences(AUTO_CATALOG_PREFS, Context.MODE_PRIVATE)
+                    .getString("favoriteIdsJson", null)
+                if (!rawFav.isNullOrBlank()) {
+                    val arr = JSONArray(rawFav)
+                    val set = LinkedHashSet<String>()
+                    for (i in 0 until arr.length()) {
+                        val id = arr.optString(i, "").trim()
+                        if (id.isNotEmpty()) set.add(id)
+                    }
+                    favoriteIds = set
+                }
+            } catch (_: Exception) {}
+        }
+
+        if (mixtapes.isEmpty()) {
+            val fromFlutter = parseMixtapesJson(
+                context.getSharedPreferences(FLUTTER_PREFS, Context.MODE_PRIVATE)
+                    .getString("flutter.retrotape_mixtapes_v1", null)
+            )
+            if (fromFlutter.isNotEmpty()) {
+                mixtapes = fromFlutter
+            } else {
+                val fromAuto = parseMixtapesJson(
+                    context.getSharedPreferences(AUTO_CATALOG_PREFS, Context.MODE_PRIVATE)
+                        .getString("mixtapesJson", null)
+                )
+                if (fromAuto.isNotEmpty()) {
+                    mixtapes = fromAuto
+                }
+            }
+        }
+    }
+
+    private fun parseMixtapesJson(raw: String?): List<NativeMixtapeEntry> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = ArrayList<NativeMixtapeEntry>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "").trim()
+                val name = obj.optString("name", "Mixtape").trim()
+                if (id.isEmpty()) continue
+                fun idsOf(key: String): List<String> {
+                    val a = obj.optJSONArray(key) ?: return emptyList()
+                    val out = ArrayList<String>(a.length())
+                    for (j in 0 until a.length()) {
+                        val s = a.optString(j, "").trim()
+                        if (s.isNotEmpty()) out.add(s)
+                    }
+                    return out
+                }
+                list.add(NativeMixtapeEntry(id, name, idsOf("sideATrackIds"), idsOf("sideBTrackIds")))
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 
@@ -1227,6 +1320,9 @@ class RetroMediaService : MediaBrowserService() {
         const val EXTRA_SKIN_NAME = "skinName"
 
         private const val ROOT_ID = "retrotape_root"
+        private const val FOLDER_FAVORITES = "retrotape_favorites"
+        private const val FOLDER_MIXTAPES = "retrotape_mixtapes"
+        private const val MIXTAPE_PREFIX = "retrotape_mixtape::"
         private const val FOLDER_LIBRARY = "retrotape_library"
         private const val FOLDER_ALBUMS = "retrotape_albums"
         private const val ALBUM_PREFIX = "retrotape_album::"
@@ -1379,6 +1475,8 @@ class RetroMediaService : MediaBrowserService() {
     fun notifyCatalogChanged() {
         try {
             notifyChildrenChanged(ROOT_ID)
+            notifyChildrenChanged(FOLDER_FAVORITES)
+            notifyChildrenChanged(FOLDER_MIXTAPES)
             notifyChildrenChanged(FOLDER_LIBRARY)
             notifyChildrenChanged(FOLDER_ALBUMS)
             notifyChildrenChanged(FOLDER_METAL)
@@ -1974,6 +2072,25 @@ class RetroMediaService : MediaBrowserService() {
 
         when {
             parentId == ROOT_ID -> {
+                val favCount = RetroMediaBridge.favoriteIds.size
+                if (favCount > 0) {
+                    items.add(
+                        folderItem(
+                            FOLDER_FAVORITES,
+                            "Favoritos",
+                            "$favCount pista(s)"
+                        )
+                    )
+                }
+                if (RetroMediaBridge.mixtapes.isNotEmpty()) {
+                    items.add(
+                        folderItem(
+                            FOLDER_MIXTAPES,
+                            "Mixtapes",
+                            "${RetroMediaBridge.mixtapes.size} cinta(s)"
+                        )
+                    )
+                }
                 val localCount = RetroMediaBridge.localTracks.size
                 items.add(
                     folderItem(
@@ -1999,6 +2116,36 @@ class RetroMediaService : MediaBrowserService() {
                 items.add(folderItem(FOLDER_METAL, "Radios Metal"))
                 items.add(folderItem(FOLDER_ROCK, "Radios Rock"))
                 items.add(folderItem(FOLDER_RADIOS, "Todas las Emisoras"))
+            }
+            parentId == FOLDER_FAVORITES -> {
+                val byId = (RetroMediaBridge.localTracks + RetroMediaBridge.radioStations)
+                    .associateBy { it.id }
+                RetroMediaBridge.favoriteIds.forEach { fid ->
+                    byId[fid]?.let { items.add(playableItem(it)) }
+                }
+            }
+            parentId == FOLDER_MIXTAPES -> {
+                RetroMediaBridge.mixtapes.forEach { mix ->
+                    val count = mix.sideAIds.size + mix.sideBIds.size
+                    items.add(
+                        folderItem(
+                            MIXTAPE_PREFIX + mix.id,
+                            mix.name,
+                            "Lado A (${mix.sideAIds.size}) · Lado B (${mix.sideBIds.size}) · $count pistas"
+                        )
+                    )
+                }
+            }
+            parentId.startsWith(MIXTAPE_PREFIX) -> {
+                val mixId = parentId.removePrefix(MIXTAPE_PREFIX)
+                val mix = RetroMediaBridge.mixtapes.firstOrNull { it.id == mixId }
+                if (mix != null) {
+                    val byId = (RetroMediaBridge.localTracks + RetroMediaBridge.radioStations)
+                        .associateBy { it.id }
+                    (mix.sideAIds + mix.sideBIds).forEach { tid ->
+                        byId[tid]?.let { items.add(playableItem(it)) }
+                    }
+                }
             }
             parentId == FOLDER_LIBRARY -> {
                 RetroMediaBridge.localTracks.take(500).forEach { items.add(playableItem(it)) }
@@ -2067,24 +2214,33 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.audiofx.Visualizer
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import kotlin.math.abs
+import kotlin.math.sqrt
 
 class MainActivity : FlutterActivity() {
     private val permChannelName = "com.fleond.retrotape/permissions"
     private val mediaChannelName = "com.fleond.retrotape/media"
     private val audioPermRequestCode = 4084
     private val notifPermRequestCode = 4085
+    private val recordPermRequestCode = 4086
     private var pendingAudioResult: MethodChannel.Result? = null
     private var pendingNotifResult: MethodChannel.Result? = null
+    private var pendingVisualizerResult: MethodChannel.Result? = null
     private var mediaChannel: MethodChannel? = null
+    private var audioVisualizer: Visualizer? = null
+    private val uiHandler = Handler(Looper.getMainLooper())
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -2194,6 +2350,24 @@ class MainActivity : FlutterActivity() {
                     RetroAudioFocusManager.abandonFocus()
                     result.success(true)
                 }
+                "startAudioVisualizer" -> {
+                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                        != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        pendingVisualizerResult = result
+                        ActivityCompat.requestPermissions(
+                            this,
+                            arrayOf(Manifest.permission.RECORD_AUDIO),
+                            recordPermRequestCode
+                        )
+                    } else {
+                        result.success(startNativeVisualizer())
+                    }
+                }
+                "stopAudioVisualizer" -> {
+                    stopNativeVisualizer()
+                    result.success(true)
+                }
                 "requestPinWidget" -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         val mgr = AppWidgetManager.getInstance(this)
@@ -2228,10 +2402,27 @@ class MainActivity : FlutterActivity() {
                             )
                         }
 
+                    @Suppress("UNCHECKED_CAST")
+                    val favsRaw = call.argument<List<String>>("favoriteIds") ?: emptyList()
+                    @Suppress("UNCHECKED_CAST")
+                    val mixRaw = call.argument<List<Map<String, Any?>>>("mixtapes") ?: emptyList()
+
+                    val mappedMix = mixRaw.mapNotNull { m ->
+                        val id = (m["id"] as? String) ?: return@mapNotNull null
+                        val name = (m["name"] as? String) ?: "Mixtape"
+                        @Suppress("UNCHECKED_CAST")
+                        val sideA = (m["sideATrackIds"] as? List<String>) ?: emptyList()
+                        @Suppress("UNCHECKED_CAST")
+                        val sideB = (m["sideBTrackIds"] as? List<String>) ?: emptyList()
+                        NativeMixtapeEntry(id, name, sideA, sideB)
+                    }
+
                     RetroMediaBridge.saveCatalog(
                         this,
                         mapEntries(localsRaw),
-                        mapEntries(radiosRaw)
+                        mapEntries(radiosRaw),
+                        favsRaw.toSet(),
+                        mappedMix
                     )
                     result.success(true)
                 }
@@ -2240,7 +2431,81 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun startNativeVisualizer(): Boolean {
+        stopNativeVisualizer()
+        return try {
+            val range = Visualizer.getCaptureSizeRange()
+            val captureSize = range[0].coerceAtLeast(128)
+            val rate = (Visualizer.getMaxCaptureRate() / 2).coerceAtLeast(8000)
+            val vis = Visualizer(0).apply {
+                this.captureSize = captureSize
+                setDataCaptureListener(
+                    object : Visualizer.OnDataCaptureListener {
+                        override fun onWaveFormDataCapture(
+                            visualizer: Visualizer?,
+                            waveform: ByteArray?,
+                            samplingRate: Int
+                        ) {
+                            if (waveform == null || waveform.isEmpty()) return
+                            var sumEven = 0.0
+                            var sumOdd = 0.0
+                            var countEven = 0
+                            var countOdd = 0
+                            for (i in waveform.indices) {
+                                val centered = ((waveform[i].toInt() and 0xFF) - 128) / 128.0
+                                val sq = centered * centered
+                                if (i % 2 == 0) {
+                                    sumEven += sq
+                                    countEven++
+                                } else {
+                                    sumOdd += sq
+                                    countOdd++
+                                }
+                            }
+                            val rmsL = if (countEven > 0) sqrt(sumEven / countEven) else 0.0
+                            val rmsR = if (countOdd > 0) sqrt(sumOdd / countOdd) else 0.0
+                            val left = (rmsL * 2.4).coerceIn(0.0, 1.0)
+                            val right = (rmsR * 2.4).coerceIn(0.0, 1.0)
+                            uiHandler.post {
+                                mediaChannel?.invokeMethod(
+                                    "onAudioLevel",
+                                    hashMapOf("left" to left, "right" to right)
+                                )
+                            }
+                        }
+
+                        override fun onFftDataCapture(
+                            visualizer: Visualizer?,
+                            fft: ByteArray?,
+                            samplingRate: Int
+                        ) {
+                            // Waveform RMS capture only for minimal CPU usage.
+                        }
+                    },
+                    rate,
+                    true,
+                    false
+                )
+                enabled = true
+            }
+            audioVisualizer = vis
+            true
+        } catch (_: Exception) {
+            stopNativeVisualizer()
+            false
+        }
+    }
+
+    private fun stopNativeVisualizer() {
+        try {
+            audioVisualizer?.enabled = false
+            audioVisualizer?.release()
+        } catch (_: Exception) {}
+        audioVisualizer = null
+    }
+
     override fun onDestroy() {
+        stopNativeVisualizer()
         RetroMediaBridge.actionListener = null
         super.onDestroy()
     }
@@ -2286,6 +2551,10 @@ class MainActivity : FlutterActivity() {
         } else if (requestCode == notifPermRequestCode) {
             pendingNotifResult?.success(granted)
             pendingNotifResult = null
+        } else if (requestCode == recordPermRequestCode) {
+            val ok = if (granted) startNativeVisualizer() else false
+            pendingVisualizerResult?.success(ok)
+            pendingVisualizerResult = null
         }
     }
 }
@@ -2414,6 +2683,7 @@ def configure_android() -> None:
             '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
             '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />',
             '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+            '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
             '    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />',
             '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
             '    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />',

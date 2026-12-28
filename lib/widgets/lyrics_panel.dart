@@ -19,6 +19,7 @@ class _LyricsPanelState extends State<LyricsPanel> {
   final TextEditingController _searchCtrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
   String? _lastSyncedTrackId;
+  String _lastSyncedQuery = '';
   int _lastActiveLine = -1;
 
   @override
@@ -38,10 +39,13 @@ class _LyricsPanelState extends State<LyricsPanel> {
 
   void _syncQueryFromTrack() {
     final item = widget.controller.currentItem;
-    if (item != null && item.id != _lastSyncedTrackId) {
+    final query = widget.controller.effectiveLyricsSearchQuery;
+    if (item != null &&
+        (item.id != _lastSyncedTrackId || query != _lastSyncedQuery)) {
       _lastSyncedTrackId = item.id;
+      _lastSyncedQuery = query;
       _lastActiveLine = -1;
-      _searchCtrl.text = item.lyricsSearchQuery;
+      _searchCtrl.text = query;
     }
   }
 
@@ -87,83 +91,86 @@ class _LyricsPanelState extends State<LyricsPanel> {
 
     final savedText = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1A1D24),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: Color(0xFF333846)),
-        ),
-        title: const Row(
-          children: [
-            Icon(Icons.edit_note_rounded, color: Color(0xFFF5B942)),
-            SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Escribir o Pegar Letra',
-                style: TextStyle(
-                  color: Color(0xFFF2F4F8),
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (ctx) {
+        final c = RetroThemeColors.of(ctrl.isDarkMode);
+        return AlertDialog(
+          backgroundColor: c.surfaceCard,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: c.surfaceBorder),
+          ),
+          title: Row(
             children: [
-              const Text(
-                'Admite texto normal o formato LRC sincronizado (ej: [00:15.20] Primera línea). Se guardará en RetroTape y como archivo .lrc/.txt junto a tu canción.',
-                style: TextStyle(color: Color(0xFF9EA6B8), fontSize: 11.5),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: textCtrl,
-                maxLines: 10,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontFamily: 'monospace',
-                  fontSize: 12.5,
-                ),
-                decoration: InputDecoration(
-                  hintText: '[00:12.00] Pega aquí la letra...',
-                  hintStyle: const TextStyle(color: Color(0xFF5D6575)),
-                  filled: true,
-                  fillColor: const Color(0xFF111318),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFF2E3340)),
+              Icon(Icons.edit_note_rounded, color: c.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Escribir o Pegar Letra',
+                  style: TextStyle(
+                    color: c.textPrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
             ],
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text(
-              'Cancelar',
-              style: TextStyle(color: Color(0xFF9EA6B8)),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Admite texto normal o formato LRC sincronizado (ej: [00:15.20] Primera línea). Se guardará en RetroTape y como archivo .lrc/.txt junto a tu canción.',
+                  style: TextStyle(color: c.textSecondary, fontSize: 11.5),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: textCtrl,
+                  maxLines: 10,
+                  style: TextStyle(
+                    color: c.textPrimary,
+                    fontFamily: 'monospace',
+                    fontSize: 12.5,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: '[00:12.00] Pega aquí la letra...',
+                    hintStyle: TextStyle(color: c.textMuted),
+                    filled: true,
+                    fillColor: c.surfaceInput,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: c.surfaceBorder),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF28D17C),
-              foregroundColor: const Color(0xFF0D1410),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(
+                'Cancelar',
+                style: TextStyle(color: c.textMuted),
+              ),
             ),
-            onPressed: () => Navigator.of(ctx).pop(textCtrl.text),
-            icon: const Icon(Icons.save_rounded, size: 17),
-            label: const Text(
-              'Guardar letra',
-              style: TextStyle(fontWeight: FontWeight.w800),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: c.secondaryAccent,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(textCtrl.text),
+              icon: const Icon(Icons.save_rounded, size: 17),
+              label: const Text(
+                'Guardar letra',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     );
     textCtrl.dispose();
 
@@ -432,7 +439,7 @@ class _LyricsPanelState extends State<LyricsPanel> {
                           final item = results[idx];
                           final durText = _formatSeconds(item.durationSeconds);
                           return Material(
-                            color: const Color(0xFF101318),
+                            color: c.surfaceInput,
                             borderRadius: BorderRadius.circular(11),
                             child: InkWell(
                               borderRadius: BorderRadius.circular(11),
@@ -446,9 +453,9 @@ class _LyricsPanelState extends State<LyricsPanel> {
                                   borderRadius: BorderRadius.circular(11),
                                   border: Border.all(
                                     color: item.hasSynced
-                                        ? const Color(0xFF28D17C)
-                                            .withValues(alpha: 0.45)
-                                        : const Color(0xFF2A2F3B),
+                                        ? c.secondaryAccent
+                                            .withValues(alpha: 0.5)
+                                        : c.surfaceBorder,
                                   ),
                                 ),
                                 child: Row(
@@ -460,16 +467,17 @@ class _LyricsPanelState extends State<LyricsPanel> {
                                       ),
                                       decoration: BoxDecoration(
                                         color: item.hasSynced
-                                            ? const Color(0xFF143023)
-                                            : const Color(0xFF2C2314),
+                                            ? c.secondaryAccent
+                                                .withValues(alpha: 0.16)
+                                            : c.accent.withValues(alpha: 0.16),
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Text(
                                         item.hasSynced ? 'SYNC' : 'TEXTO',
                                         style: TextStyle(
                                           color: item.hasSynced
-                                              ? const Color(0xFF42F59B)
-                                              : const Color(0xFFF5B942),
+                                              ? c.secondaryAccent
+                                              : c.accent,
                                           fontSize: 9.5,
                                           fontWeight: FontWeight.w900,
                                           letterSpacing: 0.7,
@@ -486,8 +494,8 @@ class _LyricsPanelState extends State<LyricsPanel> {
                                             item.trackName,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: Color(0xFFF2F4F8),
+                                            style: TextStyle(
+                                              color: c.textPrimary,
                                               fontWeight: FontWeight.w700,
                                               fontSize: 13,
                                             ),
@@ -503,17 +511,17 @@ class _LyricsPanelState extends State<LyricsPanel> {
                                             ].join(' · '),
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: Color(0xFF8C94A6),
+                                            style: TextStyle(
+                                              color: c.textMuted,
                                               fontSize: 11,
                                             ),
                                           ),
                                         ],
                                       ),
                                     ),
-                                    const Icon(
+                                    Icon(
                                       Icons.chevron_right_rounded,
-                                      color: Color(0xFF6B7385),
+                                      color: c.textMuted,
                                       size: 20,
                                     ),
                                   ],
@@ -541,26 +549,26 @@ class _LyricsPanelState extends State<LyricsPanel> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.lyrics_outlined,
                           size: 44,
-                          color: Color(0xFF434A59),
+                          color: c.textMuted,
                         ),
                         const SizedBox(height: 12),
-                        const Text(
+                        Text(
                           'Letras y Karaoke Sincronizado',
                           style: TextStyle(
-                            color: Color(0xFFEDF1F7),
+                            color: c.textPrimary,
                             fontWeight: FontWeight.w800,
                             fontSize: 14.5,
                           ),
                         ),
                         const SizedBox(height: 6),
-                        const Text(
-                          'Busca letras sincronizadas en línea (LRCLIB), guárdalas permanentemente (.lrc/.txt + caché) para las canciones que no tienen letra, o escríbela manualmente.',
+                        Text(
+                          'Busca letras sincronizadas en línea (LRCLIB), guárdalas permanentemente (.lrc/.txt + caché) o usa las letras embebidas en tus archivos.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: Color(0xFF8C94A6),
+                            color: c.textMuted,
                             fontSize: 12,
                           ),
                         ),
@@ -573,27 +581,28 @@ class _LyricsPanelState extends State<LyricsPanel> {
                             children: [
                               FilledButton.icon(
                                 style: FilledButton.styleFrom(
-                                  backgroundColor: const Color(0xFFF5B942),
-                                  foregroundColor: const Color(0xFF141519),
+                                  backgroundColor: c.accent,
+                                  foregroundColor: c.isDark
+                                      ? const Color(0xFF141519)
+                                      : Colors.white,
                                 ),
                                 onPressed: () {
-                                  final q = ctrl.currentItem!.lyricsSearchQuery;
+                                  final q = ctrl.effectiveLyricsSearchQuery;
                                   _searchCtrl.text = q;
                                   ctrl.searchSyncedLyrics(q);
                                 },
                                 icon: const Icon(Icons.auto_awesome_rounded,
                                     size: 16),
                                 label: Text(
-                                  'Buscar "${ctrl.currentItem!.title}"',
+                                  'Buscar "${ctrl.effectiveLyricsSearchQuery}"',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                               OutlinedButton.icon(
                                 style: OutlinedButton.styleFrom(
-                                  foregroundColor: const Color(0xFFDCE2EE),
-                                  side: const BorderSide(
-                                      color: Color(0xFF3A4152)),
+                                  foregroundColor: c.textPrimary,
+                                  side: BorderSide(color: c.surfaceBorder),
                                 ),
                                 onPressed: _openManualEditor,
                                 icon: const Icon(Icons.edit_note_rounded,
@@ -614,6 +623,7 @@ class _LyricsPanelState extends State<LyricsPanel> {
   }
 
   Widget _buildLoadedLyrics(AudioController ctrl, LyricsData lyrics) {
+    final c = RetroThemeColors.of(ctrl.isDarkMode);
     final isStream = ctrl.currentItem?.isStream ?? false;
     final activeIdx = lyrics.hasSynced
         ? lyrics.activeIndexAt(
@@ -630,12 +640,12 @@ class _LyricsPanelState extends State<LyricsPanel> {
           margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: const Color(0xFF101318),
+            color: c.surfaceInput,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: ctrl.currentLyricsSaved
-                  ? const Color(0xFF28D17C).withValues(alpha: 0.45)
-                  : const Color(0xFFF5B942).withValues(alpha: 0.45),
+                  ? c.secondaryAccent.withValues(alpha: 0.55)
+                  : c.accent.withValues(alpha: 0.55),
             ),
           ),
           child: Column(
@@ -651,8 +661,8 @@ class _LyricsPanelState extends State<LyricsPanel> {
                           lyrics.trackName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFFF5B942),
+                          style: TextStyle(
+                            color: c.accent,
                             fontWeight: FontWeight.w800,
                             fontSize: 12.5,
                           ),
@@ -661,8 +671,8 @@ class _LyricsPanelState extends State<LyricsPanel> {
                           '${lyrics.artistName.isEmpty ? "Artista" : lyrics.artistName} · ${lyrics.hasSynced ? "SYNC (${lyrics.source})" : lyrics.source}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFF8C94A6),
+                          style: TextStyle(
+                            color: c.textMuted,
                             fontSize: 10.5,
                           ),
                         ),
@@ -814,13 +824,12 @@ class _LyricsPanelState extends State<LyricsPanel> {
                         margin: const EdgeInsets.symmetric(vertical: 2),
                         decoration: BoxDecoration(
                           color: isCurrent
-                              ? const Color(0xFF282112)
+                              ? c.accent.withValues(alpha: c.isDark ? 0.16 : 0.12)
                               : Colors.transparent,
                           borderRadius: BorderRadius.circular(10),
                           border: isCurrent
                               ? Border.all(
-                                  color: const Color(0xFFF5B942)
-                                      .withValues(alpha: 0.65),
+                                  color: c.accent.withValues(alpha: 0.65),
                                 )
                               : null,
                         ),
@@ -830,9 +839,7 @@ class _LyricsPanelState extends State<LyricsPanel> {
                             Text(
                               _formatTs(line.timestamp),
                               style: TextStyle(
-                                color: isCurrent
-                                    ? const Color(0xFFF5B942)
-                                    : const Color(0xFF565E70),
+                                color: isCurrent ? c.accent : c.textMuted,
                                 fontFamily: 'monospace',
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w700,
@@ -844,10 +851,12 @@ class _LyricsPanelState extends State<LyricsPanel> {
                                 line.text,
                                 style: TextStyle(
                                   color: isCurrent
-                                      ? const Color(0xFFFFE599)
+                                      ? (c.isDark
+                                          ? const Color(0xFFFFE599)
+                                          : c.accent)
                                       : (isPast
-                                          ? const Color(0xFF7B8394)
-                                          : const Color(0xFFD0D6E2)),
+                                          ? c.textMuted
+                                          : c.textPrimary),
                                   fontSize: isCurrent ? 15.5 : 13.5,
                                   fontWeight: isCurrent
                                       ? FontWeight.w800
@@ -866,8 +875,8 @@ class _LyricsPanelState extends State<LyricsPanel> {
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
                   child: SelectableText(
                     lyrics.plainLyrics,
-                    style: const TextStyle(
-                      color: Color(0xFFE2E7F0),
+                    style: TextStyle(
+                      color: c.textPrimary,
                       fontSize: 14,
                       height: 1.6,
                     ),

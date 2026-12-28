@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/audio_item.dart';
 import '../models/equalizer_model.dart';
+import '../models/mixtape_model.dart';
 
 class StorageService {
   static const _kLocalTracks = 'retrotape_local_tracks_v1';
@@ -11,10 +12,13 @@ class StorageService {
   static const _kSkinId = 'retrotape_skin_id_v1';
   static const _kSfxEnabled = 'retrotape_sfx_enabled_v1';
   static const _kAnalogVu = 'retrotape_analog_vu_v1';
+  static const _kRealAudioVu = 'retrotape_real_audio_vu_v1';
   static const _kDarkMode = 'retrotape_dark_mode_v1';
   static const _kLockScreenLyrics = 'retrotape_lockscreen_lyrics_v1';
   static const _kEqualizer = 'retrotape_equalizer_v1';
   static const _kIgnoreShortAudio = 'retrotape_ignore_short_audio_v1';
+  static const _kFavorites = 'retrotape_favorites_v1';
+  static const _kMixtapes = 'retrotape_mixtapes_v1';
   static const _kLastTrackId = 'retrotape_last_track_id_v1';
   static const _kLastTrackUri = 'retrotape_last_track_uri_v1';
   static const _kLastPositionMs = 'retrotape_last_position_ms_v1';
@@ -244,5 +248,46 @@ class StorageService {
   Future<void> saveIgnoreShortAudio(bool ignore) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kIgnoreShortAudio, ignore);
+  }
+
+  Future<bool> loadRealAudioVu() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kRealAudioVu) ?? false;
+  }
+
+  Future<void> saveRealAudioVu(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kRealAudioVu, enabled);
+  }
+
+  Future<Set<String>> loadFavorites() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getStringList(_kFavorites) ?? const <String>[]).toSet();
+  }
+
+  Future<void> saveFavorites(Set<String> ids) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_kFavorites, ids.toList());
+  }
+
+  Future<List<Mixtape>> loadMixtapes() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kMixtapes);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      return decoded
+          .whereType<Map<String, dynamic>>()
+          .map(Mixtape.fromJson)
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveMixtapes(List<Mixtape> mixtapes) async {
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = jsonEncode(mixtapes.map((m) => m.toJson()).toList());
+    await prefs.setString(_kMixtapes, encoded);
   }
 }

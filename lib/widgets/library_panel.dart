@@ -2,11 +2,14 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import '../models/audio_item.dart';
 import '../models/cassette_skin.dart';
+import '../models/mixtape_model.dart';
 import '../services/audio_controller.dart';
 import '../theme/retro_theme.dart';
 import 'add_radio_dialog.dart';
 import 'cassette_painter.dart';
 import 'lyrics_panel.dart';
+import 'mixtapes_tab.dart';
+import 'radio_browser_sheet.dart';
 
 class LibraryPanel extends StatefulWidget {
   final AudioController controller;
@@ -36,9 +39,9 @@ class _LibraryPanelState extends State<LibraryPanel>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 4,
+      length: 5,
       vsync: this,
-      initialIndex: widget.initialTabIndex.clamp(0, 3),
+      initialIndex: widget.initialTabIndex.clamp(0, 4),
     );
   }
 
@@ -46,7 +49,7 @@ class _LibraryPanelState extends State<LibraryPanel>
   void didUpdateWidget(covariant LibraryPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.initialTabIndex != oldWidget.initialTabIndex) {
-      _tabController.animateTo(widget.initialTabIndex.clamp(0, 3));
+      _tabController.animateTo(widget.initialTabIndex.clamp(0, 4));
     }
   }
 
@@ -73,6 +76,15 @@ class _LibraryPanelState extends State<LibraryPanel>
       );
       widget.onItemSelected?.call();
     }
+  }
+
+  Future<void> _openRadioBrowser() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => RadioBrowserSheet(controller: widget.controller),
+    );
   }
 
   String _shortFolderName(String fullPath) {
@@ -115,27 +127,31 @@ class _LibraryPanelState extends State<LibraryPanel>
                   indicatorWeight: 2.5,
                   labelColor: c.accent,
                   unselectedLabelColor: c.textMuted,
-                  labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 2),
                   labelStyle: const TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 9.5,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: 0.4,
+                    letterSpacing: 0.2,
                   ),
                   tabs: const [
                     Tab(
-                      icon: Icon(Icons.folder_copy_rounded, size: 17),
-                      text: 'BIBLIOTECA',
+                      icon: Icon(Icons.folder_copy_rounded, size: 16),
+                      text: 'MÚSICA',
                     ),
                     Tab(
-                      icon: Icon(Icons.radio_rounded, size: 17),
+                      icon: Icon(Icons.queue_music_rounded, size: 16),
+                      text: 'CINTAS',
+                    ),
+                    Tab(
+                      icon: Icon(Icons.radio_rounded, size: 16),
                       text: 'RADIOS',
                     ),
                     Tab(
-                      icon: Icon(Icons.lyrics_rounded, size: 17),
+                      icon: Icon(Icons.lyrics_rounded, size: 16),
                       text: 'LETRAS',
                     ),
                     Tab(
-                      icon: Icon(Icons.album_rounded, size: 17),
+                      icon: Icon(Icons.album_rounded, size: 16),
                       text: 'SKINS',
                     ),
                   ],
@@ -146,6 +162,10 @@ class _LibraryPanelState extends State<LibraryPanel>
                   controller: _tabController,
                   children: [
                     _buildLibraryTab(ctrl),
+                    MixtapesTab(
+                      controller: ctrl,
+                      onItemSelected: widget.onItemSelected,
+                    ),
                     _buildRadioTab(ctrl),
                     LyricsPanel(controller: ctrl),
                     _buildSkinsTab(ctrl),
@@ -531,7 +551,15 @@ class _LibraryPanelState extends State<LibraryPanel>
                       isActive: ctrl.currentItem?.id == item.id,
                       isPlaying:
                           ctrl.currentItem?.id == item.id && ctrl.isPlaying,
+                      isFavorite: ctrl.isFavorite(item.id),
+                      mixtapes: ctrl.mixtapes,
+                      onToggleFavorite: () => ctrl.toggleFavorite(item.id),
+                      onEnqueueNext: () => ctrl.enqueueNext(item),
+                      onEnqueueEnd: () => ctrl.enqueueEnd(item),
+                      onAddToMixtape: (mixId, sideB) =>
+                          ctrl.addTrackToMixtape(mixId, item.id, toSideB: sideB),
                       onTap: () async {
+                        ctrl.clearPlaybackContext();
                         await ctrl.playItem(item);
                         widget.onItemSelected?.call();
                       },
@@ -554,24 +582,53 @@ class _LibraryPanelState extends State<LibraryPanel>
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-          child: SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFF00E5FF),
-                side: const BorderSide(color: Color(0xFF00E5FF), width: 1.2),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(11),
+          child: Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF00B8D9),
+                    foregroundColor: const Color(0xFF08141A),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                  ),
+                  onPressed: _openRadioBrowser,
+                  icon: const Icon(Icons.public_rounded, size: 17),
+                  label: const Text(
+                    'Explorar +30k radios',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5),
+                  ),
                 ),
               ),
-              onPressed: _openAddRadioDialog,
-              icon: const Icon(Icons.add_link_rounded, size: 18),
-              label: const Text(
-                'Agregar emisora o stream por URL',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+              const SizedBox(width: 6),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF00E5FF),
+                  side: const BorderSide(color: Color(0xFF00E5FF), width: 1.2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 10,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                ),
+                onPressed: _openAddRadioDialog,
+                icon: const Icon(Icons.add_link_rounded, size: 17),
+                label: const Text(
+                  'URL',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5),
+                ),
               ),
-            ),
+            ],
           ),
         ),
 
@@ -620,8 +677,11 @@ class _LibraryPanelState extends State<LibraryPanel>
                 isActive: ctrl.currentItem?.id == station.id,
                 isPlaying:
                     ctrl.currentItem?.id == station.id && ctrl.isPlaying,
+                isFavorite: ctrl.isFavorite(station.id),
+                onToggleFavorite: () => ctrl.toggleFavorite(station.id),
                 badgeText: station.genre.toUpperCase(),
                 onTap: () async {
+                  ctrl.clearPlaybackContext();
                   await ctrl.playItem(station);
                   widget.onItemSelected?.call();
                 },
@@ -801,18 +861,30 @@ class _AudioTile extends StatelessWidget {
   final RetroThemeColors colors;
   final bool isActive;
   final bool isPlaying;
+  final bool isFavorite;
+  final List<Mixtape> mixtapes;
   final String? badgeText;
   final VoidCallback onTap;
   final VoidCallback onDelete;
+  final VoidCallback? onToggleFavorite;
+  final VoidCallback? onEnqueueNext;
+  final VoidCallback? onEnqueueEnd;
+  final void Function(String mixtapeId, bool toSideB)? onAddToMixtape;
 
   const _AudioTile({
     required this.item,
     required this.colors,
     required this.isActive,
     required this.isPlaying,
+    this.isFavorite = false,
+    this.mixtapes = const [],
     this.badgeText,
     required this.onTap,
     required this.onDelete,
+    this.onToggleFavorite,
+    this.onEnqueueNext,
+    this.onEnqueueEnd,
+    this.onAddToMixtape,
   });
 
   @override
@@ -970,16 +1042,81 @@ class _AudioTile extends StatelessWidget {
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: 'Eliminar',
-                visualDensity: VisualDensity.compact,
-                icon: Icon(
-                  Icons.delete_outline_rounded,
-                  color: colors.textMuted,
-                  size: 18,
+              if (onToggleFavorite != null)
+                IconButton(
+                  tooltip: isFavorite ? 'Quitar de favoritos' : 'Favorito',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                  icon: Icon(
+                    isFavorite
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                    color: isFavorite
+                        ? const Color(0xFFFF4D6D)
+                        : colors.textMuted,
+                    size: 18,
+                  ),
+                  onPressed: onToggleFavorite,
                 ),
-                onPressed: onDelete,
-              ),
+              if (onEnqueueNext != null || onAddToMixtape != null)
+                PopupMenuButton<String>(
+                  tooltip: 'Más opciones',
+                  padding: EdgeInsets.zero,
+                  icon: Icon(
+                    Icons.more_vert_rounded,
+                    color: colors.textMuted,
+                    size: 18,
+                  ),
+                  onSelected: (value) {
+                    if (value == 'next') {
+                      onEnqueueNext?.call();
+                    } else if (value == 'end') {
+                      onEnqueueEnd?.call();
+                    } else if (value == 'delete') {
+                      onDelete();
+                    } else if (value.startsWith('mixA:')) {
+                      onAddToMixtape?.call(value.substring(5), false);
+                    } else if (value.startsWith('mixB:')) {
+                      onAddToMixtape?.call(value.substring(5), true);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: 'next',
+                      child: Text('Reproducir a continuación'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'end',
+                      child: Text('Añadir al final de la cola'),
+                    ),
+                    for (final m in mixtapes) ...[
+                      PopupMenuItem(
+                        value: 'mixA:${m.id}',
+                        child: Text('Añadir a "${m.name}" (Lado A)'),
+                      ),
+                      PopupMenuItem(
+                        value: 'mixB:${m.id}',
+                        child: Text('Añadir a "${m.name}" (Lado B)'),
+                      ),
+                    ],
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: Text('Eliminar de la lista'),
+                    ),
+                  ],
+                )
+              else
+                IconButton(
+                  tooltip: 'Eliminar',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    Icons.delete_outline_rounded,
+                    color: colors.textMuted,
+                    size: 18,
+                  ),
+                  onPressed: onDelete,
+                ),
             ],
           ),
         ),

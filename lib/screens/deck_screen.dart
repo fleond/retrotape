@@ -65,9 +65,9 @@ class _DeckScreenState extends State<DeckScreen> {
 
   void _openLyrics({required bool isWide}) {
     if (isWide) {
-      setState(() => _desktopPanelTab = 2);
+      setState(() => _desktopPanelTab = 3);
     } else {
-      _openMobileDrawer(initialTab: 2);
+      _openMobileDrawer(initialTab: 3);
     }
   }
 
@@ -243,6 +243,8 @@ class _DeckScreenState extends State<DeckScreen> {
           volume: ctrl.volume,
           analogMode: ctrl.analogVu,
           colors: colors,
+          liveAudioLevels: ctrl.liveAudioLevels,
+          useRealAudioLevels: ctrl.isRealAudioVuActive,
           onToggleMode: ctrl.toggleVuMode,
         ),
 
@@ -252,7 +254,7 @@ class _DeckScreenState extends State<DeckScreen> {
         CassetteWidget(
           skin: ctrl.currentSkin,
           title: item?.title ?? 'RETROTAPE',
-          subtitle: item?.subtitle ?? 'Elige una carpeta o emisora',
+          subtitle: ctrl.effectiveDisplaySubtitle,
           isSideB: ctrl.isSideB,
           isStream: isStream,
           progress: ctrl.progress,
@@ -598,7 +600,7 @@ class _DeckScreenState extends State<DeckScreen> {
               ),
               const SizedBox(height: 2),
               Text(
-                item?.subtitle ?? 'Toca CINTAS para cargar música o radios',
+                ctrl.effectiveDisplaySubtitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -609,9 +611,11 @@ class _DeckScreenState extends State<DeckScreen> {
               ),
               const SizedBox(height: 2),
               Text(
-                isStream
-                    ? 'FM · ${item!.genre.toUpperCase()} · ${ctrl.currentSkin.name}'
-                    : '${ctrl.currentSkin.name} · ${ctrl.localTracks.length} pistas',
+                ctrl.activeMixtape != null
+                    ? 'MIXTAPE: ${ctrl.activeMixtape!.name} · ${ctrl.isSideB ? "LADO B" : "LADO A"}'
+                    : (isStream
+                        ? 'FM · ${item!.genre.toUpperCase()} · ${ctrl.currentSkin.name}'
+                        : '${ctrl.currentSkin.name} · ${ctrl.localTracks.length} pistas${ctrl.upNextQueue.isNotEmpty ? " · Cola ${ctrl.upNextQueue.length}" : ""}'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -624,7 +628,22 @@ class _DeckScreenState extends State<DeckScreen> {
           ),
         ),
 
-        const SizedBox(width: 6),
+        const SizedBox(width: 4),
+
+        if (item != null) ...[
+          _MiniDeckIcon(
+            icon: ctrl.isFavorite(item.id)
+                ? Icons.favorite_rounded
+                : Icons.favorite_border_rounded,
+            tooltip: ctrl.isFavorite(item.id)
+                ? 'Quitar de favoritos'
+                : 'Añadir a favoritos',
+            colors: colors,
+            active: ctrl.isFavorite(item.id),
+            onTap: () => ctrl.toggleFavorite(item.id),
+          ),
+          const SizedBox(width: 4),
+        ],
 
         // Right mini transport stack: Prev/Next + Shuffle/Repeat
         Column(

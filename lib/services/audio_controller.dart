@@ -7,9 +7,11 @@ import '../models/audio_item.dart';
 import '../models/cassette_skin.dart';
 import '../models/equalizer_model.dart';
 import '../models/lyrics_model.dart';
+import '../models/mixtape_model.dart';
 import 'library_scanner.dart';
 import 'lyrics_service.dart';
 import 'permission_service.dart';
+import 'radio_browser_service.dart';
 import 'retro_audio_handler.dart';
 import 'sfx_service.dart';
 import 'storage_service.dart';
@@ -42,6 +44,18 @@ class AudioController extends ChangeNotifier {
 
   EqualizerSettings _equalizer = const EqualizerSettings();
   bool _ignoreShortAudio = true;
+  bool _realAudioVu = false;
+  bool _visualizerRunning = false;
+  final ValueNotifier<(double, double)> liveAudioLevels =
+      ValueNotifier<(double, double)>((0.0, 0.0));
+
+  // Mixtapes (Side A / Side B), Favorites, Up-Next Queue & Live ICY Radio Metadata
+  Set<String> _favoriteIds = {};
+  List<Mixtape> _mixtapes = [];
+  String? _activeMixtapeId;
+  bool _playingFavoritesOnly = false;
+  final List<AudioItem> _upNextQueue = [];
+  String _liveIcyTitle = '';
 
   DateTime _lastMediaSync = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastUiPositionNotify = DateTime.fromMillisecondsSinceEpoch(0);
@@ -126,6 +140,11 @@ class AudioController extends ChangeNotifier {
     _mediaBridge.onSeek = seek;
     _mediaBridge.onDuck = () => _setDucked(true);
     _mediaBridge.onUnduck = () => _setDucked(false);
+    _mediaBridge.onAudioLevel = (left, right) {
+      if (!_disposed && _realAudioVu && _isPlaying && _isAppInForeground) {
+        liveAudioLevels.value = (left, right);
+      }
+    };
     _mediaBridge.onPlayMediaId = (mediaId) async {
       final all = [..._localTracks, ..._radioStations];
       for (final item in all) {
@@ -135,6 +154,24 @@ class AudioController extends ChangeNotifier {
         }
       }
     };
+  }
+
+  Future<void> _syncVisualizerState() async {
+    final shouldRun = _realAudioVu &&
+        _isPlaying &&
+        _isAppInForeground &&
+        _mediaBridge.isAndroidSupported;
+    if (shouldRun && !_visualizerRunning) {
+      final started = await _mediaBridge.startAudioVisualizer();
+      _visualizerRunning = started;
+      if (!started) {
+        liveAudioLevels.value = (0.0, 0.0);
+      }
+    } else if (!shouldRun && _visualizerRunning) {
+      _visualizerRunning = false;
+      liveAudioLevels.value = (0.0, 0.0);
+      await _mediaBridge.stopAudioVisualizer();
+    }
   }
 
   Future<void> _setDucked(bool ducked) async {
@@ -189,7 +226,9 @@ class AudioController extends ChangeNotifier {
       labelBgColorArgb: _currentSkin.labelBackground.toARGB32(),
       labelTextColorArgb: _currentSkin.labelText.toARGB32(),
       skinName: _currentSkin.name,
-      lyricLine: activeLine,
+      lyricLine: activeLine.isNotEmpty
+          ? activeLine
+          : (item.isStream && _liveIcyTitle.isNotEmpty ? _liveIcyTitle : ''),
     );
     if (err != null && _statusMessage == null) {
       _statusMessage = err;
@@ -201,12 +240,15 @@ class AudioController extends ChangeNotifier {
     _mediaBridge.syncCatalog(
       localTracks: _localTracks,
       radioStations: _radioStations,
+      favoriteIds: _favoriteIds,
+      mixtapes: _mixtapes,
     );
   }
 
   void setAppInForeground(bool foreground) {
     if (_isAppInForeground == foreground) return;
     _isAppInForeground = foreground;
+    _syncVisualizerState();
     if (!foreground) {
       _persistCurrentPositionNow();
     } else {
@@ -248,6 +290,67 @@ class AudioController extends ChangeNotifier {
   bool get supportsHomeScreenWidget => _mediaBridge.isAndroidSupported;
   EqualizerSettings get equalizer => _equalizer;
   bool get ignoreShortAudio => _ignoreShortAudio;
+  bool get realAudioVu => _realAudioVu;
+  bool get isRealAudioVuActive => _realAudioVu && _visualizerRunning;
+  Set<String> get favoriteIds => Set.unmodifiable(_favoriteIds);
+  List<Mixtape> get mixtapes => List.unmodifiable(_mixtapes);
+  String? get activeMixtapeId => _activeMixtapeId;
+  bool get playingFavoritesOnly => _playingFavoritesOnly;
+  List<AudioItem> get upNextQueue => List.unmodifiable(_upNextQueue);
+  String get liveIcyTitle => _liveIcyTitle;
+
+  Mixtape? get activeMixtape {
+    final id = _activeMixtapeId;
+    if (id == null) return null;
+    for (final m in _mixtapes) {
+      if (m.id == id) return m;
+    }
+    return null;
+  }
+
+  bool isFavorite(String id) => _favoriteIds.contains(id);
+
+  List<AudioItem> get favoriteTracks {
+    final byId = <String, AudioItem>{
+      for (final t in _localTracks) t.id: t,
+      for (final r in _radioStations) r.id: r,
+    };
+    return _favoriteIds.map((id) => byId[id]).whereType<AudioItem>().toList();
+  }
+
+  List<AudioItem> resolveMixtapeSideTracks(Mixtape mixtape,
+      {required bool isSideB}) {
+    final byId = <String, AudioItem>{
+      for (final t in _localTracks) t.id: t,
+      for (final r in _radioStations) r.id: r,
+    };
+    return mixtape
+        .trackIdsForSide(isSideB)
+        .map((id) => byId[id])
+        .whereType<AudioItem>()
+        .toList();
+  }
+
+  /// Displays live ICY radio track title when streaming, otherwise track subtitle.
+  String get effectiveDisplaySubtitle {
+    final item = _currentItem;
+    if (item == null) return 'Elige una carpeta o emisora';
+    if (item.isStream && _liveIcyTitle.isNotEmpty) {
+      return '♪ $_liveIcyTitle';
+    }
+    return item.subtitle;
+  }
+
+  /// Uses live ICY radio song title when streaming so 1-tap lyrics search finds the live radio song!
+  String get effectiveLyricsSearchQuery {
+    final item = _currentItem;
+    if (item == null) return '';
+    if (item.isStream && _liveIcyTitle.isNotEmpty) {
+      return _liveIcyTitle;
+    }
+    return item.lyricsSearchQuery;
+  }
+
   Duration? get sleepTimerRemaining => _sleepTimerRemaining;
   int? get selectedSleepMinutes => _selectedSleepMinutes;
   bool get stopAfterCurrentTrack => _stopAfterCurrentTrack;
@@ -298,9 +401,38 @@ class AudioController extends ChangeNotifier {
         } else if (_transportMode == TapeTransportMode.playing) {
           _transportMode = TapeTransportMode.paused;
         }
+        _syncVisualizerState();
         _syncNativeMedia();
         notifyListeners();
       }));
+
+      // Observe live ICY / media-title metadata for online radio stations via libmpv
+      final platform = player.platform;
+      if (platform is NativePlayer) {
+        void handleLiveMeta(String raw) {
+          final item = _currentItem;
+          if (item == null || !item.isStream) return;
+          final cleaned = raw.trim();
+          if (cleaned.isEmpty ||
+              cleaned.startsWith('http://') ||
+              cleaned.startsWith('https://') ||
+              cleaned.toLowerCase() == item.title.toLowerCase()) {
+            return;
+          }
+          if (cleaned != _liveIcyTitle) {
+            _liveIcyTitle = cleaned;
+            _syncNativeMedia();
+            notifyListeners();
+          }
+        }
+
+        platform.observeProperty('metadata/by-key/icy-title', (val) async {
+          handleLiveMeta(val);
+        });
+        platform.observeProperty('media-title', (val) async {
+          handleLiveMeta(val);
+        });
+      }
 
       _subs.add(player.stream.buffering.listen((buffering) {
         _isBuffering = buffering;
@@ -407,6 +539,9 @@ class AudioController extends ChangeNotifier {
       _lockScreenLyrics = await _storage.loadLockScreenLyrics();
       _equalizer = await _storage.loadEqualizer();
       _ignoreShortAudio = await _storage.loadIgnoreShortAudio();
+      _realAudioVu = await _storage.loadRealAudioVu();
+      _favoriteIds = await _storage.loadFavorites();
+      _mixtapes = await _storage.loadMixtapes();
       _shuffle = await _storage.loadShuffle();
       _repeatOne = await _storage.loadRepeatOne();
       _volume = await _storage.loadVolume();
@@ -887,6 +1022,7 @@ class AudioController extends ChangeNotifier {
     _duration = Duration.zero;
     _pendingSeekAfterOpen = initialPos > Duration.zero ? initialPos : null;
     _lastSentLyricLine = '';
+    _liveIcyTitle = '';
     _transportMode = TapeTransportMode.playing;
     _storage.saveLastTrack(item.id, item.uri);
     _storage.saveLastPositionMs(initialPos.inMilliseconds);
@@ -999,6 +1135,8 @@ class AudioController extends ChangeNotifier {
     _pendingResumePosition = Duration.zero;
     _pendingSeekAfterOpen = null;
     _lastSentLyricLine = '';
+    _liveIcyTitle = '';
+    _syncVisualizerState();
     _storage.saveLastPositionMs(0);
     await _mediaBridge.abandonAudioFocus();
     await _mediaBridge.stopPlayback();
@@ -1068,9 +1206,28 @@ class AudioController extends ChangeNotifier {
     });
   }
 
+  List<AudioItem> _activePlaybackList() {
+    final mix = activeMixtape;
+    if (mix != null) {
+      final sideTracks = resolveMixtapeSideTracks(mix, isSideB: _isSideB);
+      if (sideTracks.isNotEmpty) return sideTracks;
+    }
+    if (_playingFavoritesOnly) {
+      final favs = favoriteTracks;
+      if (favs.isNotEmpty) return favs;
+    }
+    return (_currentItem?.isStream ?? false) ? _radioStations : _localTracks;
+  }
+
   Future<void> nextTrack({bool autoAdvance = false}) async {
-    final list =
-        (_currentItem?.isStream ?? false) ? _radioStations : _localTracks;
+    // 1. Honor explicit Up-Next Queue first!
+    if (_upNextQueue.isNotEmpty) {
+      final queued = _upNextQueue.removeAt(0);
+      await playItem(queued, playSfx: !autoAdvance);
+      return;
+    }
+
+    final list = _activePlaybackList();
     if (list.isEmpty) return;
 
     int nextIndex;
@@ -1088,8 +1245,7 @@ class AudioController extends ChangeNotifier {
   }
 
   Future<void> previousTrack() async {
-    final list =
-        (_currentItem?.isStream ?? false) ? _radioStations : _localTracks;
+    final list = _activePlaybackList();
     if (list.isEmpty) return;
     final currentIdx = list.indexWhere((e) => e.id == _currentItem?.id);
     final prevIndex =
@@ -1135,6 +1291,253 @@ class AudioController extends ChangeNotifier {
   Future<void> flipSide() async {
     await _sfx.play(MechanicalSound.ejectTray);
     _isSideB = !_isSideB;
+    final mix = activeMixtape;
+    if (mix != null) {
+      final sideTracks = resolveMixtapeSideTracks(mix, isSideB: _isSideB);
+      if (sideTracks.isNotEmpty) {
+        _statusMessage =
+            'Mixtape "${mix.name}" — ${_isSideB ? "Lado B" : "Lado A"} (${sideTracks.length} pistas)';
+        await playItem(sideTracks.first, playSfx: false);
+        return;
+      } else {
+        _statusMessage =
+            'Mixtape "${mix.name}": ${_isSideB ? "Lado B" : "Lado A"} está vacío.';
+      }
+    }
+    notifyListeners();
+  }
+
+  // ---- Favorites, Mixtapes (Side A/B), Up-Next Queue & Radio-Browser ----
+
+  Future<void> toggleFavorite(String trackId) async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    final next = Set<String>.from(_favoriteIds);
+    if (!next.add(trackId)) {
+      next.remove(trackId);
+    }
+    _favoriteIds = next;
+    await _storage.saveFavorites(_favoriteIds);
+    _syncNativeCatalog();
+    notifyListeners();
+  }
+
+  Future<void> playFavorites() async {
+    final favs = favoriteTracks;
+    if (favs.isEmpty) {
+      _statusMessage = 'Marca canciones con ♥ para reproducir tus Favoritos.';
+      notifyListeners();
+      return;
+    }
+    _activeMixtapeId = null;
+    _playingFavoritesOnly = true;
+    _statusMessage = 'Reproduciendo Favoritos (${favs.length} pistas)';
+    await playItem(favs.first, playSfx: true);
+  }
+
+  void clearPlaybackContext() {
+    _activeMixtapeId = null;
+    _playingFavoritesOnly = false;
+  }
+
+  Future<Mixtape> createMixtape({
+    required String name,
+    required String skinId,
+    List<String> sideATrackIds = const [],
+    List<String> sideBTrackIds = const [],
+  }) async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    final mix = Mixtape(
+      id: 'mix_${DateTime.now().microsecondsSinceEpoch}',
+      name: name.trim().isEmpty ? 'Mi Mixtape' : name.trim(),
+      skinId: skinId,
+      sideATrackIds: List<String>.from(sideATrackIds),
+      sideBTrackIds: List<String>.from(sideBTrackIds),
+      createdAt: DateTime.now(),
+    );
+    _mixtapes = [mix, ..._mixtapes];
+    await _storage.saveMixtapes(_mixtapes);
+    _syncNativeCatalog();
+    _statusMessage = 'Mixtape "${mix.name}" creada.';
+    notifyListeners();
+    return mix;
+  }
+
+  Future<void> deleteMixtape(String mixtapeId) async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    if (_activeMixtapeId == mixtapeId) {
+      _activeMixtapeId = null;
+    }
+    _mixtapes = _mixtapes.where((m) => m.id != mixtapeId).toList();
+    await _storage.saveMixtapes(_mixtapes);
+    _syncNativeCatalog();
+    notifyListeners();
+  }
+
+  Future<void> addTrackToMixtape(
+    String mixtapeId,
+    String trackId, {
+    bool toSideB = false,
+  }) async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    _mixtapes = _mixtapes.map((m) {
+      if (m.id != mixtapeId) return m;
+      if (toSideB) {
+        if (m.sideBTrackIds.contains(trackId)) return m;
+        return m.copyWith(sideBTrackIds: [...m.sideBTrackIds, trackId]);
+      } else {
+        if (m.sideATrackIds.contains(trackId)) return m;
+        return m.copyWith(sideATrackIds: [...m.sideATrackIds, trackId]);
+      }
+    }).toList();
+    await _storage.saveMixtapes(_mixtapes);
+    _syncNativeCatalog();
+    _statusMessage =
+        'Pista añadida al ${toSideB ? "Lado B" : "Lado A"} del Mixtape.';
+    notifyListeners();
+  }
+
+  Future<void> removeTrackFromMixtape(
+    String mixtapeId,
+    String trackId, {
+    required bool fromSideB,
+  }) async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    _mixtapes = _mixtapes.map((m) {
+      if (m.id != mixtapeId) return m;
+      if (fromSideB) {
+        return m.copyWith(
+          sideBTrackIds:
+              m.sideBTrackIds.where((id) => id != trackId).toList(),
+        );
+      }
+      return m.copyWith(
+        sideATrackIds: m.sideATrackIds.where((id) => id != trackId).toList(),
+      );
+    }).toList();
+    await _storage.saveMixtapes(_mixtapes);
+    _syncNativeCatalog();
+    notifyListeners();
+  }
+
+  Future<void> playMixtape(Mixtape mixtape, {bool sideB = false}) async {
+    final tracks = resolveMixtapeSideTracks(mixtape, isSideB: sideB);
+    if (tracks.isEmpty) {
+      _statusMessage =
+          '"${mixtape.name}" no tiene pistas en el ${sideB ? "Lado B" : "Lado A"}.';
+      notifyListeners();
+      return;
+    }
+    _activeMixtapeId = mixtape.id;
+    _playingFavoritesOnly = false;
+    _isSideB = sideB;
+    _currentSkin = CassetteSkin.byId(mixtape.skinId);
+    await _storage.saveSkinId(_currentSkin.id);
+    _statusMessage =
+        'Cargada cinta "${mixtape.name}" · ${sideB ? "Lado B" : "Lado A"} (${tracks.length} pistas)';
+    await playItem(tracks.first, playSfx: true);
+  }
+
+  void enqueueNext(AudioItem item) {
+    _sfx.play(MechanicalSound.buttonClick);
+    _upNextQueue.insert(0, item);
+    _statusMessage = '"${item.title}" sonará a continuación.';
+    notifyListeners();
+  }
+
+  void enqueueEnd(AudioItem item) {
+    _sfx.play(MechanicalSound.buttonClick);
+    _upNextQueue.add(item);
+    _statusMessage =
+        '"${item.title}" añadida a la cola (${_upNextQueue.length}).';
+    notifyListeners();
+  }
+
+  void removeFromQueue(int index) {
+    if (index < 0 || index >= _upNextQueue.length) return;
+    _sfx.play(MechanicalSound.buttonClick);
+    _upNextQueue.removeAt(index);
+    notifyListeners();
+  }
+
+  void reorderQueue(int oldIndex, int newIndex) {
+    if (oldIndex < 0 || oldIndex >= _upNextQueue.length) return;
+    var target = newIndex;
+    if (target > oldIndex) target -= 1;
+    if (target < 0 || target >= _upNextQueue.length) return;
+    final moved = _upNextQueue.removeAt(oldIndex);
+    _upNextQueue.insert(target, moved);
+    notifyListeners();
+  }
+
+  void clearQueue() {
+    _sfx.play(MechanicalSound.buttonClick);
+    _upNextQueue.clear();
+    notifyListeners();
+  }
+
+  Future<void> playQueueItemAt(int index) async {
+    if (index < 0 || index >= _upNextQueue.length) return;
+    final item = _upNextQueue.removeAt(index);
+    await playItem(item, playSfx: true);
+  }
+
+  Future<void> previewRadioBrowserStation(RadioBrowserStation station) async {
+    final temp = AudioItem(
+      id: 'rb_${station.stationUuid.isNotEmpty ? station.stationUuid : station.streamUrl.hashCode.abs()}',
+      title: station.name,
+      subtitle: station.subtitle,
+      uri: station.streamUrl,
+      isStream: true,
+      preferredSkinId: _currentSkin.id,
+      genre: station.inferredGenre,
+    );
+    clearPlaybackContext();
+    await playItem(temp, playSfx: true);
+  }
+
+  Future<void> saveRadioBrowserStation(RadioBrowserStation station) async {
+    final already = _radioStations.any((s) => s.uri == station.streamUrl);
+    if (already) {
+      _statusMessage = '"${station.name}" ya está en tus emisoras.';
+      notifyListeners();
+      return;
+    }
+    await addRadioStation(
+      name: station.name,
+      url: station.streamUrl,
+      genre: station.inferredGenre,
+      skinId: _currentSkin.id,
+    );
+  }
+
+  Future<void> toggleRealAudioVu() async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    if (!_mediaBridge.isAndroidSupported) {
+      _realAudioVu = false;
+      _statusMessage =
+          'El VU reactivo por captura de audio está disponible en Android (en escritorio usa respuesta musical).';
+      notifyListeners();
+      return;
+    }
+    _realAudioVu = !_realAudioVu;
+    await _storage.saveRealAudioVu(_realAudioVu);
+    if (_realAudioVu) {
+      final ok = await _mediaBridge.startAudioVisualizer();
+      _visualizerRunning = ok;
+      if (!ok) {
+        _realAudioVu = false;
+        await _storage.saveRealAudioVu(false);
+        _statusMessage =
+            'Concede el permiso de audio (solo para leer el nivel VU, nunca graba) y vuelve a activar VU Real.';
+      } else {
+        _statusMessage =
+            'VU reactivo al audio real activado (se apaga automáticamente en pausa y segundo plano).';
+      }
+    } else {
+      _visualizerRunning = false;
+      liveAudioLevels.value = (0.0, 0.0);
+      await _mediaBridge.stopAudioVisualizer();
+    }
     notifyListeners();
   }
 
@@ -1360,6 +1763,8 @@ class AudioController extends ChangeNotifier {
     _persistCurrentPositionNow();
     _burstTimer?.cancel();
     _sleepTimer?.cancel();
+    _mediaBridge.stopAudioVisualizer();
+    liveAudioLevels.dispose();
     for (final sub in _subs) {
       sub.cancel();
     }

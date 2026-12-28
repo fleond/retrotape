@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../models/audio_item.dart';
+import '../models/mixtape_model.dart';
 
 /// Direct bridge to the native Android `RetroMediaService` (MediaSession +
 /// Notification.MediaStyle + Lock Screen + Dynamic Island + Android Auto).
@@ -22,6 +23,7 @@ class NativeMediaBridge {
   Future<void> Function(String mediaId)? onPlayMediaId;
   Future<void> Function()? onDuck;
   Future<void> Function()? onUnduck;
+  void Function(double left, double right)? onAudioLevel;
 
   NativeMediaBridge({bool enableNative = true})
       : _enabled = enableNative && !kIsWeb && Platform.isAndroid {
@@ -31,6 +33,15 @@ class NativeMediaBridge {
   }
 
   Future<dynamic> _handleNativeCall(MethodCall call) async {
+    if (call.method == 'onAudioLevel') {
+      final args = call.arguments;
+      if (args is Map) {
+        final left = (args['left'] as num?)?.toDouble() ?? 0.0;
+        final right = (args['right'] as num?)?.toDouble() ?? 0.0;
+        onAudioLevel?.call(left.clamp(0.0, 1.0), right.clamp(0.0, 1.0));
+      }
+      return null;
+    }
     if (call.method != 'onMediaAction') return null;
     final args = call.arguments;
     if (args is! Map) return null;
@@ -93,6 +104,8 @@ class NativeMediaBridge {
     required int labelTextColorArgb,
     required String skinName,
     String lyricLine = '',
+    String? titleOverride,
+    String? artistOverride,
   }) async {
     if (!_enabled) return null;
     if (!isPlaying && !isBuffering && !_hasStartedSession) {
@@ -102,10 +115,14 @@ class NativeMediaBridge {
 
     try {
       await _channel.invokeMethod<bool>('updatePlayback', {
-        'title': item.title,
-        'artist': item.artist.isNotEmpty
-            ? item.artist
-            : (item.isStream ? 'Radio ${item.genre}' : item.folder),
+        'title': (titleOverride != null && titleOverride.isNotEmpty)
+            ? titleOverride
+            : item.title,
+        'artist': (artistOverride != null && artistOverride.isNotEmpty)
+            ? artistOverride
+            : (item.artist.isNotEmpty
+                ? item.artist
+                : (item.isStream ? 'Radio ${item.genre}' : item.folder)),
         'album': item.isStream
             ? 'RetroTape Radio'
             : (item.displayAlbum.isEmpty ? 'RetroTape' : item.displayAlbum),
@@ -148,6 +165,26 @@ class NativeMediaBridge {
     } catch (_) {}
   }
 
+  /// Starts Android's native Visualizer session for real audio-reactive VU needles.
+  /// Requests RECORD_AUDIO runtime permission cleanly when needed.
+  Future<bool> startAudioVisualizer() async {
+    if (!_enabled) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>('startAudioVisualizer');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Stops Android's native Visualizer session to ensure 0% background CPU/battery use.
+  Future<void> stopAudioVisualizer() async {
+    if (!_enabled) return;
+    try {
+      await _channel.invokeMethod<bool>('stopAudioVisualizer');
+    } catch (_) {}
+  }
+
   /// Requests Android 8+ launcher to pin the Retro Cassette home screen widget.
   Future<bool> requestPinWidget() async {
     if (!_enabled) return false;
@@ -168,10 +205,12 @@ class NativeMediaBridge {
     } catch (_) {}
   }
 
-  /// Shares the library & radio list with `RetroMediaService` for Android Auto browsing.
+  /// Shares the library, favorites, mixtapes & radio list with `RetroMediaService` for Android Auto browsing.
   Future<void> syncCatalog({
     required List<AudioItem> localTracks,
     required List<AudioItem> radioStations,
+    Set<String> favoriteIds = const {},
+    List<Mixtape> mixtapes = const [],
   }) async {
     if (!_enabled) return;
     try {
@@ -192,6 +231,8 @@ class NativeMediaBridge {
       await _channel.invokeMethod<bool>('syncCatalog', {
         'localTracks': serialize(localTracks),
         'radioStations': serialize(radioStations),
+        'favoriteIds': favoriteIds.toList(),
+        'mixtapes': mixtapes.map((m) => m.toJson()).toList(),
       });
     } catch (_) {}
   }
