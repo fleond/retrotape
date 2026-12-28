@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/lyrics_model.dart';
 import '../services/audio_controller.dart';
 import '../theme/retro_theme.dart';
+import '../widgets/synced_lyrics_view.dart';
 
 /// Distraction-free Fullscreen Retro Karaoke Mode with large auto-centering
 /// synchronized lyrics, skin-tinted accents, live font sizing (A-/A+),
@@ -20,50 +21,9 @@ class KaraokeScreen extends StatefulWidget {
 }
 
 class _KaraokeScreenState extends State<KaraokeScreen> {
-  final ScrollController _scrollCtrl = ScrollController();
+  final GlobalKey<SyncedLyricsViewState> _syncedViewKey =
+      GlobalKey<SyncedLyricsViewState>();
   double _baseFontSize = 22.0;
-  int _lastActiveIdx = -1;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.controller.addListener(_onControllerChanged);
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
-    _scrollCtrl.dispose();
-    super.dispose();
-  }
-
-  void _onControllerChanged() {
-    final lyrics = widget.controller.currentLyrics;
-    if (lyrics == null || !lyrics.hasSynced) return;
-    final idx = lyrics.activeIndexAt(
-      widget.controller.position,
-      offset: Duration(milliseconds: widget.controller.lyricsOffsetMs),
-    );
-    if (idx != _lastActiveIdx && idx >= 0) {
-      _lastActiveIdx = idx;
-      _scrollToActive(idx);
-    }
-  }
-
-  void _scrollToActive(int index) {
-    if (!_scrollCtrl.hasClients) return;
-    final approxLineHeight = _baseFontSize * 2.55;
-    final viewport = _scrollCtrl.position.viewportDimension;
-    final target = (index * approxLineHeight - viewport * 0.36).clamp(
-      0.0,
-      _scrollCtrl.position.maxScrollExtent,
-    );
-    _scrollCtrl.animateTo(
-      target,
-      duration: const Duration(milliseconds: 340),
-      curve: Curves.easeOutCubic,
-    );
-  }
 
   String _formatDuration(Duration d) {
     final total = d.inSeconds.clamp(0, 359999);
@@ -252,10 +212,13 @@ class _KaraokeScreenState extends State<KaraokeScreen> {
                         IconButton(
                           tooltip: 'Reducir letra',
                           visualDensity: VisualDensity.compact,
-                          onPressed: () => setState(
-                            () => _baseFontSize =
-                                (_baseFontSize - 2.0).clamp(16.0, 32.0),
-                          ),
+                          onPressed: () {
+                            setState(
+                              () => _baseFontSize =
+                                  (_baseFontSize - 2.0).clamp(16.0, 32.0),
+                            );
+                            _syncedViewKey.currentState?.recenterNow();
+                          },
                           icon: Text(
                             'A-',
                             style: TextStyle(
@@ -268,10 +231,13 @@ class _KaraokeScreenState extends State<KaraokeScreen> {
                         IconButton(
                           tooltip: 'Aumentar letra',
                           visualDensity: VisualDensity.compact,
-                          onPressed: () => setState(
-                            () => _baseFontSize =
-                                (_baseFontSize + 2.0).clamp(16.0, 32.0),
-                          ),
+                          onPressed: () {
+                            setState(
+                              () => _baseFontSize =
+                                  (_baseFontSize + 2.0).clamp(16.0, 32.0),
+                            );
+                            _syncedViewKey.currentState?.recenterNow();
+                          },
                           icon: Text(
                             'A+',
                             style: TextStyle(
@@ -393,27 +359,47 @@ class _KaraokeScreenState extends State<KaraokeScreen> {
                             ),
                           )
                         : lyrics.hasSynced
-                            ? ListView.builder(
-                                controller: _scrollCtrl,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 20,
-                                  vertical: 56,
-                                ),
-                                itemCount: lyrics.syncedLines.length,
-                                itemBuilder: (context, idx) {
+                            ? SyncedLyricsView(
+                                key: _syncedViewKey,
+                                trackKey:
+                                    '${item?.id ?? "none"}|${lyrics.source}|${lyrics.syncedLines.length}',
+                                lineCount: lyrics.syncedLines.length,
+                                activeIndex: activeIdx,
+                                layoutSignature:
+                                    '${ctrl.translationMode.index}|${lyrics.hasTranslation}|${lyrics.translatedSyncedLines.length}|${_baseFontSize.toStringAsFixed(1)}',
+                                horizontalPadding: 20,
+                                topViewportFactor: 0.42,
+                                bottomViewportFactor: 0.46,
+                                accentColor: c.accent,
+                                surfaceColor: c.surfaceCard,
+                                borderColor: c.surfaceBorder,
+                                itemBuilder: (
+                                  context,
+                                  idx,
+                                  isCurrent,
+                                  isPast,
+                                  onUserSeek,
+                                ) {
                                   final line = lyrics.syncedLines[idx];
-                                  final isCurrent = idx == activeIdx;
-                                  final isPast =
-                                      activeIdx >= 0 && idx < activeIdx;
+                                  final es = lyrics.translatedLineAt(idx);
+                                  final mode = ctrl.translationMode;
+                                  final showEsOnly = mode ==
+                                          LyricsTranslationMode.spanishOnly &&
+                                      es != null;
+                                  final showBilingual = mode ==
+                                          LyricsTranslationMode.bilingual &&
+                                      es != null &&
+                                      es.toLowerCase() !=
+                                          line.text.trim().toLowerCase();
 
                                   return GestureDetector(
                                     onTap: isStream
                                         ? null
-                                        : () => ctrl.seek(line.timestamp),
-                                    child: AnimatedContainer(
-                                      duration:
-                                          const Duration(milliseconds: 240),
-                                      curve: Curves.easeOutCubic,
+                                        : () {
+                                            onUserSeek();
+                                            ctrl.seek(line.timestamp);
+                                          },
+                                    child: Container(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 14,
                                         vertical: 11,
@@ -435,98 +421,74 @@ class _KaraokeScreenState extends State<KaraokeScreen> {
                                               )
                                             : null,
                                       ),
-                                      child: Builder(
-                                        builder: (_) {
-                                          final es =
-                                              lyrics.translatedLineAt(idx);
-                                          final mode = ctrl.translationMode;
-                                          final showEsOnly = mode ==
-                                                  LyricsTranslationMode
-                                                      .spanishOnly &&
-                                              es != null;
-                                          final showBilingual = mode ==
-                                                  LyricsTranslationMode
-                                                      .bilingual &&
-                                              es != null &&
-                                              es.toLowerCase() !=
-                                                  line.text
-                                                      .trim()
-                                                      .toLowerCase();
-
-                                          return Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Text(
-                                                showEsOnly ? es : line.text,
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            showEsOnly ? es : line.text,
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              color: isCurrent
+                                                  ? (c.isDark
+                                                      ? const Color(0xFFFFE599)
+                                                      : c.accent)
+                                                  : (isPast
+                                                      ? c.textMuted.withValues(
+                                                          alpha: 0.55,
+                                                        )
+                                                      : c.textPrimary
+                                                          .withValues(
+                                                          alpha: 0.78,
+                                                        )),
+                                              fontSize: isCurrent
+                                                  ? _baseFontSize + 4.0
+                                                  : _baseFontSize - 2.0,
+                                              fontWeight: isCurrent
+                                                  ? FontWeight.w900
+                                                  : FontWeight.w600,
+                                              height: 1.32,
+                                              shadows: isCurrent && c.isDark
+                                                  ? [
+                                                      Shadow(
+                                                        color: c.accent
+                                                            .withValues(
+                                                          alpha: 0.5,
+                                                        ),
+                                                        blurRadius: 14,
+                                                      ),
+                                                    ]
+                                                  : null,
+                                            ),
+                                          ),
+                                          if (showBilingual)
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                top: 4,
+                                              ),
+                                              child: Text(
+                                                es,
                                                 textAlign: TextAlign.center,
                                                 style: TextStyle(
                                                   color: isCurrent
-                                                      ? (c.isDark
-                                                          ? const Color(
-                                                              0xFFFFE599)
-                                                          : c.accent)
-                                                      : (isPast
-                                                          ? c.textMuted
-                                                              .withValues(
-                                                              alpha: 0.55,
-                                                            )
-                                                          : c.textPrimary
-                                                              .withValues(
-                                                              alpha: 0.78,
-                                                            )),
+                                                      ? c.secondaryAccent
+                                                      : c.textSecondary
+                                                          .withValues(
+                                                          alpha: isPast
+                                                              ? 0.45
+                                                              : 0.78,
+                                                        ),
                                                   fontSize: isCurrent
-                                                      ? _baseFontSize + 4.0
-                                                      : _baseFontSize - 2.0,
+                                                      ? _baseFontSize - 2.0
+                                                      : _baseFontSize - 6.0,
                                                   fontWeight: isCurrent
-                                                      ? FontWeight.w900
-                                                      : FontWeight.w600,
-                                                  height: 1.32,
-                                                  shadows: isCurrent && c.isDark
-                                                      ? [
-                                                          Shadow(
-                                                            color: c.accent
-                                                                .withValues(
-                                                              alpha: 0.5,
-                                                            ),
-                                                            blurRadius: 14,
-                                                          ),
-                                                        ]
-                                                      : null,
+                                                      ? FontWeight.w800
+                                                      : FontWeight.w500,
+                                                  fontStyle: FontStyle.italic,
+                                                  height: 1.28,
                                                 ),
                                               ),
-                                              if (showBilingual)
-                                                Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                    top: 4,
-                                                  ),
-                                                  child: Text(
-                                                    es,
-                                                    textAlign: TextAlign.center,
-                                                    style: TextStyle(
-                                                      color: isCurrent
-                                                          ? c.secondaryAccent
-                                                          : c.textSecondary
-                                                              .withValues(
-                                                              alpha: isPast
-                                                                  ? 0.45
-                                                                  : 0.78,
-                                                            ),
-                                                      fontSize: isCurrent
-                                                          ? _baseFontSize - 2.0
-                                                          : _baseFontSize - 6.0,
-                                                      fontWeight: isCurrent
-                                                          ? FontWeight.w800
-                                                          : FontWeight.w500,
-                                                      fontStyle:
-                                                          FontStyle.italic,
-                                                      height: 1.28,
-                                                    ),
-                                                  ),
-                                                ),
-                                            ],
-                                          );
-                                        },
+                                            ),
+                                        ],
                                       ),
                                     ),
                                   );

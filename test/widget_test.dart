@@ -13,6 +13,7 @@ import 'package:retrotape/services/lyrics_service.dart';
 import 'package:retrotape/services/radio_browser_service.dart';
 import 'package:retrotape/services/storage_service.dart';
 import 'package:retrotape/services/translation_service.dart';
+import 'package:retrotape/widgets/synced_lyrics_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -434,5 +435,85 @@ void main() {
     expect(restored.hasTranslation, isTrue);
     expect(restored.translatedTitle, 'Maestro de Marionetas');
     expect(restored.translatedLineAt(1), 'Desmoronándose');
+  });
+
+  testWidgets(
+      'SyncedLyricsView keeps highlighted line centered in middle of viewport even with tall bilingual lines',
+      (WidgetTester tester) async {
+    int activeIdx = 0;
+    String layoutSig = 'normal';
+    late StateSetter rebuild;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 360,
+            height: 500,
+            child: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                return SyncedLyricsView(
+                  trackKey: 'long_song',
+                  lineCount: 50,
+                  activeIndex: activeIdx,
+                  layoutSignature: layoutSig,
+                  accentColor: Colors.amber,
+                  surfaceColor: Colors.black,
+                  borderColor: Colors.grey,
+                  itemBuilder: (context, idx, isCurrent, isPast, onSeek) {
+                    // Variable tall heights (simulating wrapped bilingual lyrics)
+                    final extraHeight = (idx % 3 == 0) ? 95.0 : 70.0;
+                    return Container(
+                      key: ValueKey('lyric_row_$idx'),
+                      height: layoutSig == 'bilingual'
+                          ? extraHeight + 45.0
+                          : extraHeight,
+                      alignment: Alignment.center,
+                      child: Text('Line $idx'),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final viewportRect = tester.getRect(find.byType(SyncedLyricsView));
+    final viewportCenterY = viewportRect.center.dy;
+
+    // Advance deep into the song (line 35) where hardcoded height guesses drifted off-screen
+    rebuild(() => activeIdx = 35);
+    await tester.pumpAndSettle();
+
+    final line35Rect = tester.getRect(find.byKey(const ValueKey('lyric_row_35')));
+    expect(
+      (line35Rect.center.dy - viewportCenterY).abs(),
+      lessThan(20.0),
+    );
+
+    // Switch to taller bilingual layout: line 35 must stay centered in viewport
+    rebuild(() => layoutSig = 'bilingual');
+    await tester.pumpAndSettle();
+
+    final line35BilingualRect =
+        tester.getRect(find.byKey(const ValueKey('lyric_row_35')));
+    expect(
+      (line35BilingualRect.center.dy - viewportCenterY).abs(),
+      lessThan(20.0),
+    );
+
+    // Advance to the very last line (49): still centered and visible on screen
+    rebuild(() => activeIdx = 49);
+    await tester.pumpAndSettle();
+
+    final line49Rect = tester.getRect(find.byKey(const ValueKey('lyric_row_49')));
+    expect(
+      (line49Rect.center.dy - viewportCenterY).abs(),
+      lessThan(24.0),
+    );
   });
 }
