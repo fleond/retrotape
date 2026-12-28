@@ -5,6 +5,7 @@ import 'package:retrotape/models/audio_item.dart';
 import 'package:retrotape/models/cassette_skin.dart';
 import 'package:retrotape/models/equalizer_model.dart';
 import 'package:retrotape/models/lyrics_model.dart';
+import 'package:retrotape/screens/deck_screen.dart';
 import 'package:retrotape/screens/karaoke_screen.dart';
 import 'package:retrotape/screens/walkman_screen.dart';
 import 'package:retrotape/services/audio_controller.dart';
@@ -14,6 +15,7 @@ import 'package:retrotape/services/radio_browser_service.dart';
 import 'package:retrotape/services/storage_service.dart';
 import 'package:retrotape/services/translation_service.dart';
 import 'package:retrotape/widgets/synced_lyrics_view.dart';
+import 'package:retrotape/widgets/transport_deck.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -515,5 +517,61 @@ void main() {
       (line49Rect.center.dy - viewportCenterY).abs(),
       lessThan(24.0),
     );
+  });
+
+  testWidgets(
+      'Windows 1280x720 desktop layout keeps Sony CFS-1000 Prev/Next transport keys visible without scrolling',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final storage = StorageService();
+    const tracks = [
+      AudioItem(
+        id: 'desk_1',
+        title: 'First Song',
+        subtitle: 'Band One',
+        uri: '/music/01.mp3',
+        isStream: false,
+      ),
+      AudioItem(
+        id: 'desk_2',
+        title: 'Second Song',
+        subtitle: 'Band Two',
+        uri: '/music/02.mp3',
+        isStream: false,
+      ),
+    ];
+    await storage.saveLocalTracks(tracks);
+
+    final ctrl = AudioController(storage: storage, enableAudioEngine: false);
+    addTearDown(ctrl.dispose);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await ctrl.playItem(tracks[0], playSfx: false);
+
+    await tester.pumpWidget(MaterialApp(home: DeckScreen(controller: ctrl)));
+    await tester.pump(const Duration(milliseconds: 120));
+
+    // TransportDeck must be completely visible inside 720px height with zero scroll
+    final transportRect = tester.getRect(find.byType(TransportDeck));
+    expect(transportRect.top, greaterThan(0));
+    expect(transportRect.bottom, lessThanOrEqualTo(720.0));
+
+    expect(find.text('⏮ PREV'), findsOneWidget);
+    expect(find.text('⏭ NEXT'), findsOneWidget);
+
+    // Tap big NEXT piano key -> advances to Second Song
+    await tester.tap(find.byIcon(Icons.skip_next_rounded));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(ctrl.currentItem?.id, 'desk_2');
+
+    // Tap big PREV piano key -> returns to First Song
+    await tester.tap(find.byIcon(Icons.skip_previous_rounded));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(ctrl.currentItem?.id, 'desk_1');
   });
 }

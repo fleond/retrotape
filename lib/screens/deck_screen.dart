@@ -119,8 +119,18 @@ class _DeckScreenState extends State<DeckScreen> {
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.space) {
+    if (key == LogicalKeyboardKey.space ||
+        key == LogicalKeyboardKey.mediaPlayPause) {
       widget.controller.togglePlayPause();
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.mediaStop) {
+      widget.controller.stop();
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.mediaTrackNext) {
+      widget.controller.nextTrack();
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.mediaTrackPrevious) {
+      widget.controller.previousTrack();
       return KeyEventResult.handled;
     } else if (key == LogicalKeyboardKey.arrowRight) {
       widget.controller.fastForwardBurst();
@@ -169,22 +179,31 @@ class _DeckScreenState extends State<DeckScreen> {
                   builder: (context, constraints) {
                     final isWide = constraints.maxWidth >= 860;
                     if (isWide) {
+                      final fitHeight = constraints.maxHeight >= 480;
                       return Padding(
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.all(12),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Expanded(
                               flex: 11,
-                              child: SingleChildScrollView(
-                                child: _buildMainDeck(
-                                  ctrl: ctrl,
-                                  colors: colors,
-                                  isWide: true,
-                                ),
-                              ),
+                              child: fitHeight
+                                  ? _buildMainDeck(
+                                      ctrl: ctrl,
+                                      colors: colors,
+                                      isWide: true,
+                                      fitHeight: true,
+                                    )
+                                  : SingleChildScrollView(
+                                      child: _buildMainDeck(
+                                        ctrl: ctrl,
+                                        colors: colors,
+                                        isWide: true,
+                                        fitHeight: false,
+                                      ),
+                                    ),
                             ),
-                            const SizedBox(width: 16),
+                            const SizedBox(width: 14),
                             Expanded(
                               flex: 9,
                               child: LibraryPanel(
@@ -203,6 +222,7 @@ class _DeckScreenState extends State<DeckScreen> {
                         ctrl: ctrl,
                         colors: colors,
                         isWide: false,
+                        fitHeight: false,
                       ),
                     );
                   },
@@ -219,6 +239,7 @@ class _DeckScreenState extends State<DeckScreen> {
     required AudioController ctrl,
     required RetroThemeColors colors,
     required bool isWide,
+    required bool fitHeight,
   }) {
     final item = ctrl.currentItem;
     final isStream = item?.isStream ?? false;
@@ -238,6 +259,19 @@ class _DeckScreenState extends State<DeckScreen> {
       }
     }
 
+    final cassetteWidget = CassetteWidget(
+      skin: ctrl.currentSkin,
+      title: item?.title ?? 'RETROTAPE',
+      subtitle: ctrl.effectiveDisplaySubtitle,
+      isSideB: ctrl.isSideB,
+      isStream: isStream,
+      progress: ctrl.progress,
+      transportMode: ctrl.transportMode,
+      isEjected: ctrl.isEjected,
+      isDark: colors.isDark,
+      onTapFlip: ctrl.flipSide,
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -249,7 +283,7 @@ class _DeckScreenState extends State<DeckScreen> {
           hasLyrics: hasLyrics,
         ),
 
-        const SizedBox(height: 10),
+        SizedBox(height: fitHeight ? 8 : 10),
 
         // 2. Wide Stereo VU Meter Bay (Image 3 Analog Fan VU / Image 1 Studio LED VU)
         VuMeterWidget(
@@ -263,21 +297,15 @@ class _DeckScreenState extends State<DeckScreen> {
           onToggleMode: ctrl.toggleVuMode,
         ),
 
-        const SizedBox(height: 12),
+        SizedBox(height: fitHeight ? 8 : 12),
 
-        // 3. Large Recessed Cassette Bay
-        CassetteWidget(
-          skin: ctrl.currentSkin,
-          title: item?.title ?? 'RETROTAPE',
-          subtitle: ctrl.effectiveDisplaySubtitle,
-          isSideB: ctrl.isSideB,
-          isStream: isStream,
-          progress: ctrl.progress,
-          transportMode: ctrl.transportMode,
-          isEjected: ctrl.isEjected,
-          isDark: colors.isDark,
-          onTapFlip: ctrl.flipSide,
-        ),
+        // 3. Large Recessed Cassette Bay (scales automatically on desktop so transport keys stay 100% visible)
+        if (fitHeight)
+          Expanded(
+            child: Center(child: cassetteWidget),
+          )
+        else
+          cassetteWidget,
 
         // Live synced lyric ribbon directly under the cassette
         if (liveLyricLine != null) ...[
@@ -375,9 +403,9 @@ class _DeckScreenState extends State<DeckScreen> {
           ),
         ],
 
-        const SizedBox(height: 12),
+        SizedBox(height: fitHeight ? 8 : 12),
 
-        // 4. Track Metadata Row (Image 1 & Image 3 style: Mini cassette icon + Title/Artist + Prev/Next/Shuffle/Repeat)
+        // 4. Track Metadata Row (Mini cassette / cover art + Title/Artist + Favorite/Shuffle/Repeat)
         _buildTrackMetadataRow(
           ctrl: ctrl,
           colors: colors,
@@ -386,24 +414,25 @@ class _DeckScreenState extends State<DeckScreen> {
           hasLyrics: hasLyrics,
         ),
 
-        const SizedBox(height: 10),
+        SizedBox(height: fitHeight ? 6 : 8),
 
         // 5. Glowing Progress Timeline Slider + Timers (Image 1 & 3)
         _buildProgressBar(ctrl: ctrl, colors: colors, isStream: isStream),
 
-        const SizedBox(height: 12),
+        SizedBox(height: fitHeight ? 8 : 10),
 
         // 6. Sony CFS-1000 / ZILBA'P 3D Mechanical Piano-Key Transport Deck (Image 5)
+        // Tap PREV/NEXT to switch tracks; hold PREV/NEXT for continuous mechanical REW/FF.
         TransportDeck(
           mode: ctrl.transportMode,
           isEjected: ctrl.isEjected,
           colors: colors,
-          onRewind: ctrl.rewindBurst,
+          onPrevious: ctrl.previousTrack,
           onRewindHoldStart: () => ctrl.startContinuousScrub(forward: false),
           onRewindHoldEnd: ctrl.stopContinuousScrub,
           onStop: ctrl.stop,
           onPlay: ctrl.playOrResume,
-          onFastForward: ctrl.fastForwardBurst,
+          onNext: ctrl.nextTrack,
           onFastForwardHoldStart: () => ctrl.startContinuousScrub(forward: true),
           onFastForwardHoldEnd: ctrl.stopContinuousScrub,
           onPause: ctrl.pause,
@@ -699,65 +728,40 @@ class _DeckScreenState extends State<DeckScreen> {
           ),
         ),
 
-        const SizedBox(width: 4),
+        const SizedBox(width: 6),
 
-        if (item != null) ...[
-          _MiniDeckIcon(
-            icon: ctrl.isFavorite(item.id)
-                ? Icons.favorite_rounded
-                : Icons.favorite_border_rounded,
-            tooltip: ctrl.isFavorite(item.id)
-                ? 'Quitar de favoritos'
-                : 'Añadir a favoritos',
-            colors: colors,
-            active: ctrl.isFavorite(item.id),
-            onTap: () => ctrl.toggleFavorite(item.id),
-          ),
-          const SizedBox(width: 4),
-        ],
-
-        // Right mini transport stack: Prev/Next + Shuffle/Repeat
-        Column(
+        // Clean right action row: Favorite, Shuffle, Repeat (Prev/Next live on big Sony piano keys)
+        Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _MiniDeckIcon(
-                  icon: Icons.skip_previous_rounded,
-                  tooltip: 'Anterior',
-                  colors: colors,
-                  onTap: ctrl.previousTrack,
-                ),
-                const SizedBox(width: 4),
-                _MiniDeckIcon(
-                  icon: Icons.skip_next_rounded,
-                  tooltip: 'Siguiente',
-                  colors: colors,
-                  onTap: ctrl.nextTrack,
-                ),
-              ],
+            if (item != null) ...[
+              _MiniDeckIcon(
+                icon: ctrl.isFavorite(item.id)
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
+                tooltip: ctrl.isFavorite(item.id)
+                    ? 'Quitar de favoritos'
+                    : 'Añadir a favoritos',
+                colors: colors,
+                active: ctrl.isFavorite(item.id),
+                onTap: () => ctrl.toggleFavorite(item.id),
+              ),
+              const SizedBox(width: 5),
+            ],
+            _MiniDeckIcon(
+              icon: Icons.shuffle_rounded,
+              tooltip: 'Aleatorio',
+              colors: colors,
+              active: ctrl.shuffle,
+              onTap: ctrl.toggleShuffle,
             ),
-            const SizedBox(height: 4),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _MiniDeckIcon(
-                  icon: Icons.shuffle_rounded,
-                  tooltip: 'Aleatorio',
-                  colors: colors,
-                  active: ctrl.shuffle,
-                  onTap: ctrl.toggleShuffle,
-                ),
-                const SizedBox(width: 4),
-                _MiniDeckIcon(
-                  icon: Icons.repeat_one_rounded,
-                  tooltip: 'Repetir pista',
-                  colors: colors,
-                  active: ctrl.repeatOne,
-                  onTap: ctrl.toggleRepeatOne,
-                ),
-              ],
+            const SizedBox(width: 5),
+            _MiniDeckIcon(
+              icon: Icons.repeat_one_rounded,
+              tooltip: 'Repetir pista',
+              colors: colors,
+              active: ctrl.repeatOne,
+              onTap: ctrl.toggleRepeatOne,
             ),
           ],
         ),
@@ -777,24 +781,28 @@ class _DeckScreenState extends State<DeckScreen> {
 
     return Column(
       children: [
-        SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            trackHeight: 5.5,
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7.5),
-            activeTrackColor: colors.accent,
-            inactiveTrackColor: colors.isDark
-                ? const Color(0xFF0E1117)
-                : const Color(0xFFC2CAD8),
-            thumbColor: colors.accentGlow,
-            overlayColor: colors.accent.withValues(alpha: 0.24),
-          ),
-          child: Slider(
-            value: isStream ? 0.5 : posMs,
-            min: 0.0,
-            max: isStream ? 1.0 : maxMs,
-            onChanged: isStream
-                ? null
-                : (v) => ctrl.seek(Duration(milliseconds: v.round())),
+        SizedBox(
+          height: 28,
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 5.5,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7.5),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+              activeTrackColor: colors.accent,
+              inactiveTrackColor: colors.isDark
+                  ? const Color(0xFF0E1117)
+                  : const Color(0xFFC2CAD8),
+              thumbColor: colors.accentGlow,
+              overlayColor: colors.accent.withValues(alpha: 0.24),
+            ),
+            child: Slider(
+              value: isStream ? 0.5 : posMs,
+              min: 0.0,
+              max: isStream ? 1.0 : maxMs,
+              onChanged: isStream
+                  ? null
+                  : (v) => ctrl.seek(Duration(milliseconds: v.round())),
+            ),
           ),
         ),
         Padding(

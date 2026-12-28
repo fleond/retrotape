@@ -11,12 +11,12 @@ class TransportDeck extends StatelessWidget {
   final TapeTransportMode mode;
   final bool isEjected;
   final RetroThemeColors colors;
-  final VoidCallback onRewind;
+  final VoidCallback onPrevious;
   final VoidCallback? onRewindHoldStart;
   final VoidCallback? onRewindHoldEnd;
   final VoidCallback onStop;
   final VoidCallback onPlay;
-  final VoidCallback onFastForward;
+  final VoidCallback onNext;
   final VoidCallback? onFastForwardHoldStart;
   final VoidCallback? onFastForwardHoldEnd;
   final VoidCallback onPause;
@@ -27,12 +27,12 @@ class TransportDeck extends StatelessWidget {
     required this.mode,
     required this.isEjected,
     required this.colors,
-    required this.onRewind,
+    required this.onPrevious,
     this.onRewindHoldStart,
     this.onRewindHoldEnd,
     required this.onStop,
     required this.onPlay,
-    required this.onFastForward,
+    required this.onNext,
     this.onFastForwardHoldStart,
     this.onFastForwardHoldEnd,
     required this.onPause,
@@ -84,9 +84,11 @@ class TransportDeck extends StatelessWidget {
               child: Row(
                 children: [
                   _LegendCell(
-                    symbol: '◀◀',
-                    label: 'REW',
+                    symbol: '⏮',
+                    label: 'PREV',
                     textColor: colors.legendStripText,
+                    highlight: mode == TapeTransportMode.rewind,
+                    accentColor: colors.accent,
                   ),
                   _LegendCell(
                     symbol: '■',
@@ -101,14 +103,18 @@ class TransportDeck extends StatelessWidget {
                     accentColor: colors.accent,
                   ),
                   _LegendCell(
-                    symbol: '▶▶',
-                    label: 'FF',
+                    symbol: '⏭',
+                    label: 'NEXT',
                     textColor: colors.legendStripText,
+                    highlight: mode == TapeTransportMode.fastForward,
+                    accentColor: colors.accent,
                   ),
                   _LegendCell(
                     symbol: '❚❚',
                     label: 'PAUSE',
                     textColor: colors.legendStripText,
+                    highlight: mode == TapeTransportMode.paused,
+                    accentColor: colors.accent,
                   ),
                   const _LegendCell(
                     symbol: '⏏',
@@ -122,7 +128,7 @@ class TransportDeck extends StatelessWidget {
 
             // Deep black recessed piano-key bay holding 6 chunky 3D silver keys
             Container(
-              padding: const EdgeInsets.fromLTRB(6, 5, 6, 8),
+              padding: const EdgeInsets.fromLTRB(6, 5, 6, 7),
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
@@ -137,16 +143,18 @@ class TransportDeck extends StatelessWidget {
               child: Row(
                 children: [
                   _SonyPianoKey(
-                    icon: Icons.fast_rewind_rounded,
+                    icon: Icons.skip_previous_rounded,
+                    tooltip: 'Toque: Canción anterior · Mantener: Rebobinar',
                     latched: mode == TapeTransportMode.rewind,
                     accentColor: colors.accent,
-                    onPressed: onRewind,
+                    onPressed: onPrevious,
                     onHoldStart: onRewindHoldStart,
                     onHoldEnd: onRewindHoldEnd,
                   ),
                   const SizedBox(width: 4),
                   _SonyPianoKey(
                     icon: Icons.stop_rounded,
+                    tooltip: 'Detener',
                     latched: false,
                     accentColor: colors.accent,
                     onPressed: onStop,
@@ -154,6 +162,7 @@ class TransportDeck extends StatelessWidget {
                   const SizedBox(width: 4),
                   _SonyPianoKey(
                     icon: Icons.play_arrow_rounded,
+                    tooltip: 'Reproducir',
                     latched: mode == TapeTransportMode.playing,
                     accentColor: colors.accent,
                     isPlayKey: true,
@@ -161,16 +170,18 @@ class TransportDeck extends StatelessWidget {
                   ),
                   const SizedBox(width: 4),
                   _SonyPianoKey(
-                    icon: Icons.fast_forward_rounded,
+                    icon: Icons.skip_next_rounded,
+                    tooltip: 'Toque: Canción siguiente · Mantener: Avanzar',
                     latched: mode == TapeTransportMode.fastForward,
                     accentColor: colors.accent,
-                    onPressed: onFastForward,
+                    onPressed: onNext,
                     onHoldStart: onFastForwardHoldStart,
                     onHoldEnd: onFastForwardHoldEnd,
                   ),
                   const SizedBox(width: 4),
                   _SonyPianoKey(
                     icon: Icons.pause_rounded,
+                    tooltip: 'Pausar',
                     latched: mode == TapeTransportMode.paused,
                     accentColor: colors.accent,
                     onPressed: onPause,
@@ -178,6 +189,7 @@ class TransportDeck extends StatelessWidget {
                   const SizedBox(width: 4),
                   _SonyPianoKey(
                     icon: Icons.eject_rounded,
+                    tooltip: 'Expulsar / Abrir biblioteca de cintas',
                     latched: isEjected,
                     accentColor: const Color(0xFFD94432),
                     isEjectKey: true,
@@ -251,6 +263,7 @@ class _LegendCell extends StatelessWidget {
 
 class _SonyPianoKey extends StatefulWidget {
   final IconData icon;
+  final String tooltip;
   final bool latched;
   final Color accentColor;
   final bool isPlayKey;
@@ -261,6 +274,7 @@ class _SonyPianoKey extends StatefulWidget {
 
   const _SonyPianoKey({
     required this.icon,
+    required this.tooltip,
     required this.latched,
     required this.accentColor,
     this.isPlayKey = false,
@@ -283,40 +297,44 @@ class _SonyPianoKeyState extends State<_SonyPianoKey> {
     final depressed = _fingerDown || _holding || widget.latched;
 
     return Expanded(
-      child: GestureDetector(
-        onTapDown: (_) => setState(() => _fingerDown = true),
-        onTapUp: (_) {
-          setState(() => _fingerDown = false);
-          if (!_holding) {
-            HapticFeedback.mediumImpact();
-            widget.onPressed();
-          }
-        },
-        onTapCancel: () => setState(() => _fingerDown = false),
-        onLongPressStart: widget.onHoldStart == null
-            ? null
-            : (_) {
-                HapticFeedback.heavyImpact();
-                setState(() {
-                  _holding = true;
-                  _fingerDown = true;
-                });
-                widget.onHoldStart?.call();
-              },
-        onLongPressEnd: widget.onHoldEnd == null
-            ? null
-            : (_) {
-                setState(() {
-                  _holding = false;
-                  _fingerDown = false;
-                });
-                widget.onHoldEnd?.call();
-              },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 110),
-          curve: Curves.easeOutCubic,
-          height: 58,
-          transform: Matrix4.translationValues(0, depressed ? 4.5 : 0.0, 0),
+      child: Tooltip(
+        message: widget.tooltip,
+        waitDuration: const Duration(milliseconds: 500),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => setState(() => _fingerDown = true),
+          onTapUp: (_) {
+            setState(() => _fingerDown = false);
+            if (!_holding) {
+              HapticFeedback.mediumImpact();
+              widget.onPressed();
+            }
+          },
+          onTapCancel: () => setState(() => _fingerDown = false),
+          onLongPressStart: widget.onHoldStart == null
+              ? null
+              : (_) {
+                  HapticFeedback.heavyImpact();
+                  setState(() {
+                    _holding = true;
+                    _fingerDown = true;
+                  });
+                  widget.onHoldStart?.call();
+                },
+          onLongPressEnd: widget.onHoldEnd == null
+              ? null
+              : (_) {
+                  setState(() {
+                    _holding = false;
+                    _fingerDown = false;
+                  });
+                  widget.onHoldEnd?.call();
+                },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 110),
+            curve: Curves.easeOutCubic,
+            height: 54,
+            transform: Matrix4.translationValues(0, depressed ? 4.5 : 0.0, 0),
           decoration: BoxDecoration(
             borderRadius: const BorderRadius.vertical(
               top: Radius.circular(3),
@@ -390,7 +408,7 @@ class _SonyPianoKeyState extends State<_SonyPianoKey> {
                   child: Center(
                     child: Icon(
                       widget.icon,
-                      size: widget.isPlayKey ? 24 : 19,
+                      size: widget.isPlayKey ? 24 : 21,
                       color: widget.latched
                           ? (widget.isEjectKey
                               ? const Color(0xFFB8291B)
@@ -428,6 +446,7 @@ class _SonyPianoKeyState extends State<_SonyPianoKey> {
               ),
             ],
           ),
+        ),
         ),
       ),
     );
