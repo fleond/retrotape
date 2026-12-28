@@ -227,14 +227,13 @@ jobs:
           - **Windows x64 (portátil):** `RetroTape-windows-x64.zip` *(descomprimir y ejecutar `retrotape.exe`)*
           - **Linux x64 (portátil):** `RetroTape-linux-x64.tar.gz` *(requiere `libmpv` instalado)*
 
-          ### Novedades en esta versión (`v2.2.2`)
-          - **Teclas grandes `⏮ PREV` y `⏭ NEXT` integradas en el Deck Sony CFS-1000:**
-            - **Toque corto:** cambia directamente a la **canción anterior** o **canción siguiente** usando las teclas metálicas grandes del reproductor (eliminando los botones diminutos redundantes).
-            - **Mantener presionado:** conserva el **rebobinado rápido (REW)** y **avance rápido (FF)** mecánico continuo con sonido de cinta.
-            - También añade soporte para teclas multimedia físicas de teclados Windows/Linux (`Play/Pause`, `Stop`, `Siguiente`, `Anterior`).
-          - **Interfaz de escritorio (Windows y Linux) sin scroll obligatorio:**
-            - El panel del reproductor ahora se ajusta dinámicamente al alto de la ventana (escalando el cassette automáticamente) para que **la barra de progreso y las 6 teclas de reproducción (`PREV`, `STOP`, `PLAY`, `NEXT`, `PAUSE`, `CINTAS`) se mantengan siempre 100% visibles** sin necesidad de desplazarse.
-          - **Incluye todo lo construido hasta `v2.2.1` (Auto-centrado exacto en Karaoke y Letras Sincronizadas, Traducción automática al español con caché offline, Gapless, Crossfade 0–8 s, Mixtapes Lado A/B, Radio 2.0 + ICY, EQ 10 bandas, tags ID3/FLAC, VU real, Android Auto y firma oficial `CN=RetroTape`).**
+          ### Novedades en esta versión (`v2.3.0`)
+          - **Rediseño fotorrealista de los cassettes vintage y letra escrita a mano:**
+            - **Zona blanca `INDEX` con escritura a mano alzada:** cada cassette ahora incluye una franja de papel blanco/crema con renglones impresos donde el **título de la canción y el artista aparecen escritos a mano** en tinta de bolígrafo (`Kalam`, incluida 100% offline).
+            - **Detalles físicos auténticos de época:** carcasas moldeadas en 3D con biseles, muescas laterales, pestañas superiores de protección, numeración grabada en relieve (`1`/`2`), etiquetas de papel con esquinas biseladas a 45°, casillas `NOISE REDUCTION ☐ IN ☐ OUT`, placa blanca reflectora tras la escala `100 · 50 · 0`, carretes 3D de 6 dientes con muesca de anclaje, puente inferior trapezoidal con almohadilla de fieltro y fleje de cobre visibles, y 5 tornillos Phillips avellanados.
+            - **Carcasas transparentes con mecánica interna real:** lámina antifricción de grafito, rollos completos de cinta magnética con brillo radial, rodillos guía en las esquinas y recorrido continuo de la cinta visible a través del acrílico.
+            - **4 nuevos diseños clásicos (16 skins en total):** `Sony Low-Noise C60 '78` (acrílico cristal + etiqueta blanca/roja), `Retro Orange 90 '76`, `Studio Olive '79` (franjas diagonales racing) y `Crystal Clear C60 '92`.
+          - **Incluye todo lo construido hasta `v2.2.2` (Teclas grandes `⏮ PREV` / `⏭ NEXT` + mantener para REW/FF, interfaz de escritorio sin scroll, auto-centrado exacto en Karaoke/Letras, traducción al español con caché offline, Gapless/Crossfade, Mixtapes Lado A/B, Radio 2.0, EQ 10 bandas, Android Auto y firma oficial `CN=RetroTape`).**
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then

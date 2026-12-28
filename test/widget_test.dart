@@ -14,6 +14,7 @@ import 'package:retrotape/services/lyrics_service.dart';
 import 'package:retrotape/services/radio_browser_service.dart';
 import 'package:retrotape/services/storage_service.dart';
 import 'package:retrotape/services/translation_service.dart';
+import 'package:retrotape/widgets/cassette_painter.dart';
 import 'package:retrotape/widgets/synced_lyrics_view.dart';
 import 'package:retrotape/widgets/transport_deck.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -60,9 +61,9 @@ void main() {
     expect(find.text('FF'), findsOneWidget);
   });
 
-  test('CassetteSkin includes full 1986 Maxell lineup plus BASF 84 & classics',
+  test('CassetteSkin includes 1986 Maxell lineup plus iconic realistic vintage skins',
       () {
-    expect(CassetteSkin.presets.length, 12);
+    expect(CassetteSkin.presets.length, 16);
     final maxellCount = CassetteSkin.presets
         .where((s) => s.name.toLowerCase().contains('maxell'))
         .length;
@@ -70,6 +71,12 @@ void main() {
     expect(CassetteSkin.byId('maxell_xliis_86').typeBadge, 'XLII-S 90');
     expect(CassetteSkin.byId('maxell_mx_86').typeBadge, 'MX 90');
     expect(CassetteSkin.byId('basf_lh_84').name, 'BASF LH extra I \'84');
+    expect(CassetteSkin.byId('sony_c60_clear').isTranslucent, isTrue);
+    expect(
+      CassetteSkin.byId('crystal_ice_92').labelStyle,
+      CassetteLabelStyle.crystalClear,
+    );
+    expect(CassetteSkin.byId('olive_racing_79').hasDiagonalStripes, isTrue);
     expect(CassetteSkin.byId('unknown_id').id, CassetteSkin.presets.first.id);
   });
 
@@ -581,5 +588,41 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 100));
     expect(ctrl.currentItem?.id, 'desk_1');
+  });
+
+  testWidgets('Photorealistic CassettePainter renders all 16 skins cleanly',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                for (final skin in CassetteSkin.presets)
+                  SizedBox(
+                    width: 340,
+                    height: 215,
+                    child: CustomPaint(
+                      painter: CassettePainter(
+                        skin: skin,
+                        title: 'No Need To Argue',
+                        subtitle: 'The Cranberries · MTV Unplugged',
+                        isSideB: skin.id == 'sony_c60_clear',
+                        isStream: false,
+                        progress: 0.42,
+                        leftReelAngle: 0.5,
+                        rightReelAngle: 1.4,
+                        isPlaying: true,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(CustomPaint), findsWidgets);
   });
 }
