@@ -6,8 +6,13 @@ class AudioItem {
   final bool isStream;
   final String? preferredSkinId;
   final String artist;
+  final String album;
   final String folder;
   final String genre;
+  final int? trackNumber;
+  final int? year;
+  final int? durationMs;
+  final String? coverArtPath;
 
   const AudioItem({
     required this.id,
@@ -17,9 +22,26 @@ class AudioItem {
     required this.isStream,
     this.preferredSkinId,
     this.artist = '',
+    this.album = '',
     this.folder = '',
     this.genre = 'General',
+    this.trackNumber,
+    this.year,
+    this.durationMs,
+    this.coverArtPath,
   });
+
+  /// Prefers real ID3/FLAC album tag when present, falling back to folder name.
+  String get displayAlbum => album.isNotEmpty ? album : folder;
+
+  String get formattedDuration {
+    final ms = durationMs;
+    if (ms == null || ms <= 0) return '';
+    final totalSec = ms ~/ 1000;
+    final mins = (totalSec ~/ 60).toString().padLeft(2, '0');
+    final secs = (totalSec % 60).toString().padLeft(2, '0');
+    return '$mins:$secs';
+  }
 
   AudioItem copyWith({
     String? id,
@@ -29,8 +51,13 @@ class AudioItem {
     bool? isStream,
     String? preferredSkinId,
     String? artist,
+    String? album,
     String? folder,
     String? genre,
+    int? trackNumber,
+    int? year,
+    int? durationMs,
+    String? coverArtPath,
   }) {
     return AudioItem(
       id: id ?? this.id,
@@ -40,8 +67,13 @@ class AudioItem {
       isStream: isStream ?? this.isStream,
       preferredSkinId: preferredSkinId ?? this.preferredSkinId,
       artist: artist ?? this.artist,
+      album: album ?? this.album,
       folder: folder ?? this.folder,
       genre: genre ?? this.genre,
+      trackNumber: trackNumber ?? this.trackNumber,
+      year: year ?? this.year,
+      durationMs: durationMs ?? this.durationMs,
+      coverArtPath: coverArtPath ?? this.coverArtPath,
     );
   }
 
@@ -61,8 +93,13 @@ class AudioItem {
         'isStream': isStream,
         'preferredSkinId': preferredSkinId,
         'artist': artist,
+        'album': album,
         'folder': folder,
         'genre': genre,
+        'trackNumber': trackNumber,
+        'year': year,
+        'durationMs': durationMs,
+        'coverArtPath': coverArtPath,
       };
 
   factory AudioItem.fromJson(Map<String, dynamic> json) {
@@ -75,8 +112,13 @@ class AudioItem {
       isStream: json['isStream'] as bool? ?? false,
       preferredSkinId: json['preferredSkinId'] as String?,
       artist: json['artist'] as String? ?? '',
+      album: json['album'] as String? ?? '',
       folder: json['folder'] as String? ?? '',
       genre: json['genre'] as String? ?? 'General',
+      trackNumber: (json['trackNumber'] as num?)?.toInt(),
+      year: (json['year'] as num?)?.toInt(),
+      durationMs: (json['durationMs'] as num?)?.toInt(),
+      coverArtPath: json['coverArtPath'] as String?,
     );
   }
 

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import '../models/audio_item.dart';
 import '../models/cassette_skin.dart';
@@ -167,12 +168,14 @@ class _LibraryPanelState extends State<LibraryPanel>
 
     final query = _libraryQuery.trim().toLowerCase();
     final filtered = ctrl.localTracks.where((t) {
-      if (_selectedAlbumFilter != 'Todas' && t.folder != _selectedAlbumFilter) {
+      if (_selectedAlbumFilter != 'Todas' &&
+          t.displayAlbum != _selectedAlbumFilter) {
         return false;
       }
       if (query.isEmpty) return true;
       return t.title.toLowerCase().contains(query) ||
           t.artist.toLowerCase().contains(query) ||
+          t.displayAlbum.toLowerCase().contains(query) ||
           t.folder.toLowerCase().contains(query);
     }).toList();
 
@@ -246,43 +249,53 @@ class _LibraryPanelState extends State<LibraryPanel>
           ),
         ),
 
-        // Configured root library folders
-        if (ctrl.libraryFolders.isNotEmpty)
-          SizedBox(
-            height: 34,
-            child: ListView.separated(
+        // Configured root library folders + short-clip filter toggle
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+          child: SizedBox(
+            height: 32,
+            child: ListView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              itemCount: ctrl.libraryFolders.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 6),
-              itemBuilder: (context, idx) {
-                final folder = ctrl.libraryFolders[idx];
-                return InputChip(
-                  avatar: const Icon(
-                    Icons.folder_rounded,
-                    size: 14,
-                    color: Color(0xFFF5B942),
-                  ),
-                  label: Text(
-                    _shortFolderName(folder),
-                    style: const TextStyle(
-                      color: Color(0xFFE2E7F0),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
+              children: [
+                _FilterChipPill(
+                  label: ctrl.ignoreShortAudio
+                      ? 'Ignorar <15s: ON'
+                      : 'Ignorar <15s: OFF',
+                  selected: ctrl.ignoreShortAudio,
+                  colors: RetroThemeColors.of(ctrl.isDarkMode),
+                  accentColor: const Color(0xFF28D17C),
+                  onTap: ctrl.toggleIgnoreShortAudio,
+                ),
+                for (final folder in ctrl.libraryFolders) ...[
+                  const SizedBox(width: 6),
+                  InputChip(
+                    avatar: const Icon(
+                      Icons.folder_rounded,
+                      size: 14,
+                      color: Color(0xFFF5B942),
                     ),
+                    label: Text(
+                      _shortFolderName(folder),
+                      style: const TextStyle(
+                        color: Color(0xFFE2E7F0),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    backgroundColor: const Color(0xFF1D222D),
+                    deleteIcon: const Icon(
+                      Icons.close_rounded,
+                      size: 14,
+                      color: Color(0xFF8C94A6),
+                    ),
+                    onDeleted: () => ctrl.removeLibraryFolder(folder),
+                    visualDensity: VisualDensity.compact,
                   ),
-                  backgroundColor: const Color(0xFF1D222D),
-                  deleteIcon: const Icon(
-                    Icons.close_rounded,
-                    size: 14,
-                    color: Color(0xFF8C94A6),
-                  ),
-                  onDeleted: () => ctrl.removeLibraryFolder(folder),
-                  visualDensity: VisualDensity.compact,
-                );
-              },
+                ],
+              ],
             ),
           ),
+        ),
 
         // Live scanning progress bar
         if (ctrl.isScanningLibrary)
@@ -807,6 +820,10 @@ class _AudioTile extends StatelessWidget {
     final skin = item.preferredSkinId != null
         ? CassetteSkin.byId(item.preferredSkinId!)
         : CassetteSkin.presets.first;
+    final coverPath = item.coverArtPath;
+    final hasCover =
+        coverPath != null && coverPath.isNotEmpty && File(coverPath).existsSync();
+    final durLabel = item.formattedDuration;
 
     return Material(
       color: isActive
@@ -829,24 +846,54 @@ class _AudioTile extends StatelessWidget {
           child: Row(
             children: [
               Container(
-                width: 34,
-                height: 34,
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(
                   color: skin.labelAccent.withValues(alpha: 0.18),
                   borderRadius: BorderRadius.circular(9),
                   border: Border.all(
-                    color: skin.labelAccent.withValues(alpha: 0.5),
+                    color: isActive
+                        ? colors.accent
+                        : skin.labelAccent.withValues(alpha: 0.5),
                   ),
                 ),
-                child: Icon(
-                  isPlaying
-                      ? Icons.graphic_eq_rounded
-                      : (item.isStream
-                          ? Icons.radio_rounded
-                          : Icons.audiotrack_rounded),
-                  color: isActive ? colors.accent : skin.labelAccent,
-                  size: 18,
-                ),
+                child: hasCover
+                    ? ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.file(
+                              File(coverPath),
+                              fit: BoxFit.cover,
+                              cacheWidth: 114,
+                              errorBuilder: (_, __, ___) => Icon(
+                                Icons.audiotrack_rounded,
+                                color: skin.labelAccent,
+                                size: 18,
+                              ),
+                            ),
+                            if (isPlaying)
+                              Container(
+                                color: Colors.black.withValues(alpha: 0.45),
+                                child: Icon(
+                                  Icons.graphic_eq_rounded,
+                                  color: colors.accent,
+                                  size: 18,
+                                ),
+                              ),
+                          ],
+                        ),
+                      )
+                    : Icon(
+                        isPlaying
+                            ? Icons.graphic_eq_rounded
+                            : (item.isStream
+                                ? Icons.radio_rounded
+                                : Icons.audiotrack_rounded),
+                        color: isActive ? colors.accent : skin.labelAccent,
+                        size: 18,
+                      ),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -869,6 +916,19 @@ class _AudioTile extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (durLabel.isNotEmpty &&
+                            (badgeText == null || badgeText!.isEmpty)) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            durLabel,
+                            style: TextStyle(
+                              color: colors.textMuted,
+                              fontFamily: 'monospace',
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
                         if (badgeText != null && badgeText!.isNotEmpty) ...[
                           const SizedBox(width: 6),
                           Container(

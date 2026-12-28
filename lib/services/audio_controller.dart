@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import '../models/audio_item.dart';
 import '../models/cassette_skin.dart';
+import '../models/equalizer_model.dart';
 import '../models/lyrics_model.dart';
 import 'library_scanner.dart';
 import 'lyrics_service.dart';
@@ -33,6 +34,15 @@ class AudioController extends ChangeNotifier {
 
   final List<StreamSubscription<dynamic>> _subs = [];
   Timer? _burstTimer;
+  Timer? _sleepTimer;
+  Duration? _sleepTimerRemaining;
+  int? _selectedSleepMinutes;
+  bool _stopAfterCurrentTrack = false;
+  double _sleepFadeMultiplier = 1.0;
+
+  EqualizerSettings _equalizer = const EqualizerSettings();
+  bool _ignoreShortAudio = true;
+
   DateTime _lastMediaSync = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastUiPositionNotify = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastPositionSaved = DateTime.fromMillisecondsSinceEpoch(0);
@@ -134,8 +144,21 @@ class AudioController extends ChangeNotifier {
   }
 
   Future<void> _applyEffectiveVolume() async {
-    final targetVol = _isDucked ? (_volume * 0.25).clamp(0.0, 100.0) : _volume;
+    final duckMult = _isDucked ? 0.25 : 1.0;
+    final targetVol =
+        (_volume * duckMult * _sleepFadeMultiplier).clamp(0.0, 100.0);
     await _player?.setVolume(targetVol);
+  }
+
+  Future<void> _applyEqualizerToPlayer() async {
+    final player = _player;
+    if (player == null) return;
+    final platform = player.platform;
+    if (platform is NativePlayer) {
+      try {
+        await platform.setProperty('af', _equalizer.buildMpvAudioFilter());
+      } catch (_) {}
+    }
   }
 
   String _currentActiveLyricLine() {
@@ -223,6 +246,13 @@ class AudioController extends ChangeNotifier {
   bool get isDarkMode => _isDarkMode;
   bool get lockScreenLyrics => _lockScreenLyrics;
   bool get supportsHomeScreenWidget => _mediaBridge.isAndroidSupported;
+  EqualizerSettings get equalizer => _equalizer;
+  bool get ignoreShortAudio => _ignoreShortAudio;
+  Duration? get sleepTimerRemaining => _sleepTimerRemaining;
+  int? get selectedSleepMinutes => _selectedSleepMinutes;
+  bool get stopAfterCurrentTrack => _stopAfterCurrentTrack;
+  bool get isSleepTimerActive =>
+      _sleepTimerRemaining != null || _stopAfterCurrentTrack;
   bool get shuffle => _shuffle;
   bool get repeatOne => _repeatOne;
   bool get isEjected => _isEjected;
@@ -235,13 +265,13 @@ class AudioController extends ChangeNotifier {
   String? get statusMessage => _statusMessage;
 
   List<String> get discoveredAlbums {
-    final folders = _localTracks
-        .map((t) => t.folder)
+    final albums = _localTracks
+        .map((t) => t.displayAlbum)
         .where((f) => f.isNotEmpty)
         .toSet()
         .toList()
       ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    return folders;
+    return albums;
   }
 
   double get progress {
@@ -337,6 +367,13 @@ class AudioController extends ChangeNotifier {
 
       _subs.add(player.stream.completed.listen((completed) {
         if (completed && _currentItem != null && !_currentItem!.isStream) {
+          if (_stopAfterCurrentTrack) {
+            _stopAfterCurrentTrack = false;
+            stop(playSfx: true);
+            _statusMessage = 'Temporizador: reproducción detenida al terminar la pista.';
+            notifyListeners();
+            return;
+          }
           if (_repeatOne) {
             playItem(_currentItem!, playSfx: false);
           } else {
@@ -368,10 +405,13 @@ class AudioController extends ChangeNotifier {
       _analogVu = await _storage.loadAnalogVu();
       _isDarkMode = await _storage.loadDarkMode();
       _lockScreenLyrics = await _storage.loadLockScreenLyrics();
+      _equalizer = await _storage.loadEqualizer();
+      _ignoreShortAudio = await _storage.loadIgnoreShortAudio();
       _shuffle = await _storage.loadShuffle();
       _repeatOne = await _storage.loadRepeatOne();
       _volume = await _storage.loadVolume();
       await _applyEffectiveVolume();
+      await _applyEqualizerToPlayer();
 
       // Restore the exact last played track (and timestamp for local files)
       if (_currentItem == null) {
@@ -472,6 +512,7 @@ class AudioController extends ChangeNotifier {
       final result = await _scanner.scanFoldersRecursively(
         _libraryFolders,
         defaultSkinId: _currentSkin.id,
+        ignoreShortAudio: _ignoreShortAudio,
         onProgress: (count) {
           _scanFoundCount = count;
           notifyListeners();
@@ -497,8 +538,11 @@ class AudioController extends ChangeNotifier {
         _statusMessage =
             'Android bloqueó la lectura recursiva. Toca "Permitir acceso" para escanear subcarpetas.';
       } else {
+        final skippedNote = result.skippedShortCount > 0
+            ? ' (${result.skippedShortCount} clips cortos <15s ignorados)'
+            : '';
         _statusMessage =
-            'Biblioteca actualizada: ${result.tracks.length} pista(s) encontradas en ${_libraryFolders.length} carpeta(s).';
+            'Biblioteca actualizada: ${result.tracks.length} pista(s)$skippedNote en ${_libraryFolders.length} carpeta(s).';
       }
 
       if (_currentItem == null && _localTracks.isNotEmpty) {
@@ -531,7 +575,7 @@ class AudioController extends ChangeNotifier {
           continue;
         }
         added.add(
-          LibraryScanner.parseAudioFilePath(
+          await LibraryScanner.readAudioItemWithMetadata(
             path,
             preferredSkinId: _currentSkin.id,
           ),
@@ -640,6 +684,19 @@ class AudioController extends ChangeNotifier {
       _currentLyrics = cached;
       _currentLyricsSaved = true;
       _lyricsSaveNote = 'Guardada en memoria de RetroTape';
+      if (_isPlaying || _transportMode == TapeTransportMode.paused) {
+        _syncNativeMedia();
+      }
+      notifyListeners();
+      return;
+    }
+
+    final embedded = await _lyricsService.loadEmbeddedLyrics(item);
+    if (_currentItem?.id != item.id) return;
+    if (embedded != null) {
+      _currentLyrics = embedded;
+      _currentLyricsSaved = true;
+      _lyricsSaveNote = 'Cargada desde ${embedded.source}';
       if (_isPlaying || _transportMode == TapeTransportMode.paused) {
         _syncNativeMedia();
       }
@@ -846,6 +903,7 @@ class AudioController extends ChangeNotifier {
       try {
         await _player!.open(Media(item.uri), play: true);
         await _applyEffectiveVolume();
+        await _applyEqualizerToPlayer();
       } catch (e) {
         _statusMessage = 'Error al abrir audio: $e';
         _transportMode = TapeTransportMode.stopped;
@@ -1118,6 +1176,166 @@ class AudioController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---- Equalizer, Tape FX & Sleep Timer ----
+
+  Future<void> toggleEqualizer() async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    _equalizer = _equalizer.copyWith(enabled: !_equalizer.enabled);
+    await _storage.saveEqualizer(_equalizer);
+    await _applyEqualizerToPlayer();
+    notifyListeners();
+  }
+
+  Future<void> selectEqualizerPreset(String presetId) async {
+    final preset = EqualizerPreset.byId(presetId);
+    if (preset == null) return;
+    await _sfx.play(MechanicalSound.buttonClick);
+    _equalizer = _equalizer.copyWith(
+      enabled: true,
+      presetId: preset.id,
+      bands: List<double>.from(preset.gains),
+      warmTapeMode: preset.warmTape,
+    );
+    await _storage.saveEqualizer(_equalizer);
+    await _applyEqualizerToPlayer();
+    notifyListeners();
+  }
+
+  Future<void> setEqualizerBand(int index, double gainDb) async {
+    if (index < 0 || index >= 10) return;
+    final nextBands = List<double>.from(_equalizer.bands);
+    nextBands[index] = gainDb.clamp(-12.0, 12.0);
+    _equalizer = _equalizer.copyWith(
+      enabled: true,
+      presetId: 'custom',
+      bands: nextBands,
+    );
+    notifyListeners();
+    await _applyEqualizerToPlayer();
+    await _storage.saveEqualizer(_equalizer);
+  }
+
+  Future<void> setEqualizerPreamp(double preampDb) async {
+    _equalizer = _equalizer.copyWith(
+      enabled: true,
+      preampDb: preampDb.clamp(-6.0, 6.0),
+    );
+    notifyListeners();
+    await _applyEqualizerToPlayer();
+    await _storage.saveEqualizer(_equalizer);
+  }
+
+  Future<void> toggleWarmTapeMode() async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    _equalizer = _equalizer.copyWith(warmTapeMode: !_equalizer.warmTapeMode);
+    await _storage.saveEqualizer(_equalizer);
+    await _applyEqualizerToPlayer();
+    notifyListeners();
+  }
+
+  Future<void> toggleNormalizeLoudness() async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    _equalizer = _equalizer.copyWith(
+      normalizeLoudness: !_equalizer.normalizeLoudness,
+    );
+    await _storage.saveEqualizer(_equalizer);
+    await _applyEqualizerToPlayer();
+    notifyListeners();
+  }
+
+  Future<void> resetEqualizer() async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    _equalizer = const EqualizerSettings();
+    await _storage.saveEqualizer(_equalizer);
+    await _applyEqualizerToPlayer();
+    notifyListeners();
+  }
+
+  Future<void> toggleIgnoreShortAudio() async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    _ignoreShortAudio = !_ignoreShortAudio;
+    await _storage.saveIgnoreShortAudio(_ignoreShortAudio);
+    notifyListeners();
+    if (_libraryFolders.isNotEmpty) {
+      await rescanLibrary();
+    }
+  }
+
+  void setSleepTimer(Duration duration) {
+    _sfx.play(MechanicalSound.buttonClick);
+    _sleepTimer?.cancel();
+    _stopAfterCurrentTrack = false;
+    _sleepFadeMultiplier = 1.0;
+    _applyEffectiveVolume();
+
+    if (duration <= Duration.zero) {
+      _sleepTimerRemaining = null;
+      _selectedSleepMinutes = null;
+      notifyListeners();
+      return;
+    }
+
+    _sleepTimerRemaining = duration;
+    _selectedSleepMinutes = duration.inMinutes;
+    _statusMessage =
+        'Temporizador de apagado: ${duration.inMinutes} min (con fade-out suave).';
+    notifyListeners();
+
+    _sleepTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
+      final rem = _sleepTimerRemaining;
+      if (rem == null) {
+        _sleepTimer?.cancel();
+        return;
+      }
+      final next = rem - const Duration(seconds: 1);
+      if (next <= Duration.zero) {
+        _sleepTimer?.cancel();
+        _sleepTimerRemaining = null;
+        _selectedSleepMinutes = null;
+        _sleepFadeMultiplier = 1.0;
+        await stop(playSfx: true);
+        await _applyEffectiveVolume();
+        _statusMessage = 'Temporizador completado: reproducción detenida.';
+        notifyListeners();
+      } else {
+        _sleepTimerRemaining = next;
+        // Smooth 10-second fade-out right before sleep timer finishes
+        if (next.inSeconds <= 10) {
+          _sleepFadeMultiplier = (next.inSeconds / 10.0).clamp(0.05, 1.0);
+          await _applyEffectiveVolume();
+        }
+        if (_isAppInForeground) {
+          notifyListeners();
+        }
+      }
+    });
+  }
+
+  void toggleStopAfterCurrentTrack() {
+    _sfx.play(MechanicalSound.buttonClick);
+    _sleepTimer?.cancel();
+    _sleepTimerRemaining = null;
+    _selectedSleepMinutes = null;
+    _sleepFadeMultiplier = 1.0;
+    _applyEffectiveVolume();
+    _stopAfterCurrentTrack = !_stopAfterCurrentTrack;
+    _statusMessage = _stopAfterCurrentTrack
+        ? 'La reproducción se detendrá al terminar esta canción.'
+        : null;
+    notifyListeners();
+  }
+
+  void cancelSleepTimer() {
+    _sfx.play(MechanicalSound.buttonClick);
+    _sleepTimer?.cancel();
+    _sleepTimerRemaining = null;
+    _selectedSleepMinutes = null;
+    _stopAfterCurrentTrack = false;
+    _sleepFadeMultiplier = 1.0;
+    _applyEffectiveVolume();
+    notifyListeners();
+  }
+
   Future<void> setVolume(double value) async {
     _volume = value.clamp(0.0, 100.0);
     notifyListeners();
@@ -1141,6 +1359,7 @@ class AudioController extends ChangeNotifier {
     _disposed = true;
     _persistCurrentPositionNow();
     _burstTimer?.cancel();
+    _sleepTimer?.cancel();
     for (final sub in _subs) {
       sub.cancel();
     }

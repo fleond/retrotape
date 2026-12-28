@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/audio_item.dart';
 import '../models/lyrics_model.dart';
@@ -66,6 +67,30 @@ class LyricsService {
         }
       }
       return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Reads embedded ID3/Vorbis/MP4 lyrics (USLT/SYLT or LRC text) directly from a local audio file.
+  Future<LyricsData?> loadEmbeddedLyrics(AudioItem item) async {
+    if (item.isStream || item.uri.isEmpty) return null;
+    try {
+      final file = File(item.uri);
+      if (!await file.exists()) return null;
+      final meta = readMetadata(file, getImage: false);
+      final raw = (meta.lyrics ?? '').trim();
+      if (raw.isEmpty) return null;
+      final parsed = LyricsData.parseLrc(raw);
+      return LyricsData(
+        trackName: item.title,
+        artistName: item.artist,
+        albumName: item.displayAlbum,
+        rawSyncedLyrics: parsed.isNotEmpty ? raw : '',
+        plainLyrics: parsed.isEmpty ? raw : '',
+        syncedLines: parsed,
+        source: 'Letra embebida (ID3/FLAC)',
+      );
     } catch (_) {
       return null;
     }
@@ -153,7 +178,7 @@ class LyricsService {
       final request = await client.getUrl(uri);
       request.headers.set(
         HttpHeaders.userAgentHeader,
-        'RetroTape/1.2.0 (https://github.com/fleond/retrotape)',
+        'RetroTape/1.8.0 (https://github.com/fleond/retrotape)',
       );
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
 

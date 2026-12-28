@@ -108,7 +108,8 @@ class NativeMediaBridge {
             : (item.isStream ? 'Radio ${item.genre}' : item.folder),
         'album': item.isStream
             ? 'RetroTape Radio'
-            : (item.folder.isEmpty ? 'RetroTape' : item.folder),
+            : (item.displayAlbum.isEmpty ? 'RetroTape' : item.displayAlbum),
+        'coverArtPath': item.coverArtPath ?? '',
         'lyricLine': lyricLine,
         'isPlaying': isPlaying,
         'isBuffering': isBuffering,
@@ -180,9 +181,10 @@ class NativeMediaBridge {
                 'id': item.id,
                 'title': item.title,
                 'artist': item.artist,
-                'album': item.isStream ? item.subtitle : item.folder,
+                'album': item.isStream ? item.subtitle : item.displayAlbum,
                 'genre': item.genre,
                 'uri': item.uri,
+                'coverArtPath': item.coverArtPath ?? '',
                 'isStream': item.isStream,
               })
           .toList();

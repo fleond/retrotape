@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:retrotape/main.dart';
 import 'package:retrotape/models/audio_item.dart';
 import 'package:retrotape/models/cassette_skin.dart';
+import 'package:retrotape/models/equalizer_model.dart';
 import 'package:retrotape/models/lyrics_model.dart';
 import 'package:retrotape/screens/walkman_screen.dart';
 import 'package:retrotape/services/audio_controller.dart';
@@ -204,5 +205,62 @@ void main() {
     expect(ctrl2.currentItem?.id, 'trk_2');
     expect(ctrl2.position.inMilliseconds, 42000);
     expect(ctrl2.shuffle, isTrue);
+  });
+
+  test('EqualizerSettings builds clean libmpv lavfi filter chains and persists',
+      () async {
+    const flat = EqualizerSettings();
+    expect(flat.buildMpvAudioFilter(), isEmpty);
+
+    final rock = EqualizerSettings(
+      enabled: true,
+      presetId: 'rock',
+      bands: EqualizerPreset.byId('rock')!.gains,
+      preampDb: 1.5,
+      warmTapeMode: true,
+      normalizeLoudness: true,
+    );
+    final af = rock.buildMpvAudioFilter();
+    expect(af, startsWith('lavfi=['));
+    expect(af, contains('volume=1.5dB'));
+    expect(af, contains('equalizer=f=31:t=q:w=1.41:g=4.5'));
+    expect(af, contains('bass=g=2.4'));
+    expect(af, contains('dynaudnorm='));
+
+    final ctrl = AudioController(enableAudioEngine: false);
+    addTearDown(ctrl.dispose);
+    await ctrl.selectEqualizerPreset('metal');
+    expect(ctrl.equalizer.enabled, isTrue);
+    expect(ctrl.equalizer.presetId, 'metal');
+
+    ctrl.setSleepTimer(const Duration(minutes: 15));
+    expect(ctrl.isSleepTimerActive, isTrue);
+    expect(ctrl.sleepTimerRemaining?.inMinutes, 15);
+    ctrl.cancelSleepTimer();
+    expect(ctrl.isSleepTimerActive, isFalse);
+  });
+
+  test('AudioItem formats duration and prefers real ID3 album over folder', () {
+    const item = AudioItem(
+      id: 'id3_1',
+      title: 'Hallowed Be Thy Name',
+      subtitle: 'Iron Maiden · The Number of the Beast · 1982',
+      uri: '/music/maiden/08.flac',
+      isStream: false,
+      artist: 'Iron Maiden',
+      album: 'The Number of the Beast',
+      folder: 'maiden',
+      trackNumber: 8,
+      year: 1982,
+      durationMs: 431000,
+    );
+    expect(item.displayAlbum, 'The Number of the Beast');
+    expect(item.formattedDuration, '07:11');
+
+    final roundTrip = AudioItem.fromJson(item.toJson());
+    expect(roundTrip.album, 'The Number of the Beast');
+    expect(roundTrip.trackNumber, 8);
+    expect(roundTrip.year, 1982);
+    expect(roundTrip.durationMs, 431000);
   });
 }

@@ -1,8 +1,10 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/audio_controller.dart';
 import '../theme/retro_theme.dart';
 import '../widgets/cassette_widget.dart';
+import '../widgets/equalizer_sheet.dart';
 import '../widgets/library_panel.dart';
 import '../widgets/transport_deck.dart';
 import '../widgets/vu_meter_widget.dart';
@@ -77,6 +79,15 @@ class _DeckScreenState extends State<DeckScreen> {
         transitionsBuilder: (_, anim, __, child) =>
             FadeTransition(opacity: anim, child: child),
       ),
+    );
+  }
+
+  void _openEqualizerSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => EqualizerSheet(controller: widget.controller),
     );
   }
 
@@ -398,6 +409,15 @@ class _DeckScreenState extends State<DeckScreen> {
           onTap: () => _openLyrics(isWide: isWide),
         ),
         const SizedBox(width: 6),
+        _CircularDeckBtn(
+          icon: Icons.equalizer_rounded,
+          tooltip: 'Ecualizador 10 bandas y temporizador',
+          colors: colors,
+          active: ctrl.equalizer.hasAnyActiveAudioEffect ||
+              ctrl.isSleepTimerActive,
+          onTap: _openEqualizerSheet,
+        ),
+        const SizedBox(width: 6),
         // Calibrated Volume Slider (Image 1 top bar)
         Expanded(
           child: SliderTheme(
@@ -451,11 +471,14 @@ class _DeckScreenState extends State<DeckScreen> {
     required bool hasLyrics,
   }) {
     final item = ctrl.currentItem;
+    final coverPath = item?.coverArtPath;
+    final hasCoverFile =
+        coverPath != null && coverPath.isNotEmpty && File(coverPath).existsSync();
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        // Miniature retro cassette sleeve badge (Image 1 bottom-left motif)
+        // Album artwork (when embedded cover exists) or miniature retro cassette sleeve badge
         GestureDetector(
           onTap: ctrl.flipSide,
           child: Tooltip(
@@ -480,45 +503,78 @@ class _DeckScreenState extends State<DeckScreen> {
                   ),
                 ],
               ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 40,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      color: ctrl.currentSkin.shellPrimary,
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(
-                        color: ctrl.currentSkin.labelAccent,
-                        width: 1.2,
+              child: hasCoverFile
+                  ? ClipRRect(
+                      borderRadius: BorderRadius.circular(8.5),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Image.file(
+                            File(coverPath),
+                            fit: BoxFit.cover,
+                            cacheWidth: 168,
+                            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                          ),
+                          Align(
+                            alignment: Alignment.bottomCenter,
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              color: Colors.black.withValues(alpha: 0.65),
+                              child: Text(
+                                '${ctrl.isSideB ? "B" : "A"} · ${_tapeCounter(ctrl.position)}',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: colors.accent,
+                                  fontFamily: 'monospace',
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                    child: Center(
-                      child: Text(
-                        ctrl.isSideB ? 'LADO B' : 'LADO A',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 7.5,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.5,
+                    )
+                  : Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            color: ctrl.currentSkin.shellPrimary,
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(
+                              color: ctrl.currentSkin.labelAccent,
+                              width: 1.2,
+                            ),
+                          ),
+                          child: Center(
+                            child: Text(
+                              ctrl.isSideB ? 'LADO B' : 'LADO A',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 7.5,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _tapeCounter(ctrl.position),
+                          style: TextStyle(
+                            color: colors.accent,
+                            fontFamily: 'monospace',
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _tapeCounter(ctrl.position),
-                    style: TextStyle(
-                      color: colors.accent,
-                      fontFamily: 'monospace',
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1.2,
-                    ),
-                  ),
-                ],
-              ),
             ),
           ),
         ),
@@ -665,6 +721,43 @@ class _DeckScreenState extends State<DeckScreen> {
                   fontWeight: FontWeight.w800,
                 ),
               ),
+              if (ctrl.isSleepTimerActive)
+                GestureDetector(
+                  onTap: _openEqualizerSheet,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: colors.accent.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: colors.accent.withValues(alpha: 0.6),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.bedtime_rounded,
+                          size: 11,
+                          color: colors.accent,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          ctrl.sleepTimerRemaining != null
+                              ? _formatDuration(ctrl.sleepTimerRemaining!)
+                              : 'FIN PISTA',
+                          style: TextStyle(
+                            color: colors.accent,
+                            fontFamily: 'monospace',
+                            fontSize: 10,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               Text(
                 ctrl.isBuffering
                     ? 'CONECTANDO...'

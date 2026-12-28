@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/audio_item.dart';
+import '../models/equalizer_model.dart';
 
 class StorageService {
   static const _kLocalTracks = 'retrotape_local_tracks_v1';
@@ -12,6 +13,8 @@ class StorageService {
   static const _kAnalogVu = 'retrotape_analog_vu_v1';
   static const _kDarkMode = 'retrotape_dark_mode_v1';
   static const _kLockScreenLyrics = 'retrotape_lockscreen_lyrics_v1';
+  static const _kEqualizer = 'retrotape_equalizer_v1';
+  static const _kIgnoreShortAudio = 'retrotape_ignore_short_audio_v1';
   static const _kLastTrackId = 'retrotape_last_track_id_v1';
   static const _kLastTrackUri = 'retrotape_last_track_uri_v1';
   static const _kLastPositionMs = 'retrotape_last_position_ms_v1';
@@ -211,5 +214,35 @@ class StorageService {
   Future<void> saveRepeatOne(bool repeatOne) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kRepeatOne, repeatOne);
+  }
+
+  Future<EqualizerSettings> loadEqualizer() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kEqualizer);
+    if (raw == null || raw.isEmpty) return const EqualizerSettings();
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        return EqualizerSettings.fromJson(decoded);
+      }
+      return const EqualizerSettings();
+    } catch (_) {
+      return const EqualizerSettings();
+    }
+  }
+
+  Future<void> saveEqualizer(EqualizerSettings settings) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kEqualizer, jsonEncode(settings.toJson()));
+  }
+
+  Future<bool> loadIgnoreShortAudio() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kIgnoreShortAudio) ?? true;
+  }
+
+  Future<void> saveIgnoreShortAudio(bool ignore) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kIgnoreShortAudio, ignore);
   }
 }

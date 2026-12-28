@@ -870,6 +870,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -877,6 +878,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Icon
+import java.io.File
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -1021,6 +1023,7 @@ data class NativeTrackEntry(
     val album: String,
     val genre: String,
     val uri: String,
+    val coverArtPath: String = "",
     val isStream: Boolean
 )
 
@@ -1059,6 +1062,7 @@ object RetroMediaBridge {
                     obj.put("album", item.album)
                     obj.put("genre", item.genre)
                     obj.put("uri", item.uri)
+                    obj.put("coverArtPath", item.coverArtPath)
                     obj.put("isStream", item.isStream)
                     arr.put(obj)
                 }
@@ -1144,6 +1148,15 @@ object RetroMediaBridge {
         return null
     }
 
+    fun loadLastPositionMs(context: Context): Long {
+        return try {
+            val prefs = context.getSharedPreferences(FLUTTER_PREFS, Context.MODE_PRIVATE)
+            prefs.getLong("flutter.retrotape_last_position_ms_v1", 0L).coerceAtLeast(0L)
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
     private fun parseAudioJson(raw: String?, defaultIsStream: Boolean): List<NativeTrackEntry> {
         if (raw.isNullOrBlank()) return emptyList()
         return try {
@@ -1162,6 +1175,7 @@ object RetroMediaBridge {
                     if (defaultIsStream) subtitle else folder
                 }
                 val genre = obj.optString("genre", "General").trim()
+                val coverArtPath = obj.optString("coverArtPath", "").trim()
                 val isStream = obj.optBoolean("isStream", defaultIsStream)
                 result.add(
                     NativeTrackEntry(
@@ -1171,6 +1185,7 @@ object RetroMediaBridge {
                         album = album,
                         genre = genre,
                         uri = uri,
+                        coverArtPath = coverArtPath,
                         isStream = isStream
                     )
                 )
@@ -1198,6 +1213,7 @@ class RetroMediaService : MediaBrowserService() {
         const val EXTRA_TITLE = "title"
         const val EXTRA_ARTIST = "artist"
         const val EXTRA_ALBUM = "album"
+        const val EXTRA_COVER_ART_PATH = "coverArtPath"
         const val EXTRA_LYRIC_LINE = "lyricLine"
         const val EXTRA_PLAYING = "isPlaying"
         const val EXTRA_BUFFERING = "isBuffering"
@@ -1225,6 +1241,7 @@ class RetroMediaService : MediaBrowserService() {
     private var currentTitle: String = "RetroTape"
     private var currentArtist: String = "Stereo Cassette Deck"
     private var currentAlbum: String = "RetroTape"
+    private var currentCoverArtPath: String = ""
     private var currentLyricLine: String = ""
     private var currentPlaying: Boolean = false
     private var currentBuffering: Boolean = false
@@ -1239,7 +1256,7 @@ class RetroMediaService : MediaBrowserService() {
 
     private var isInForeground: Boolean = false
     private var lastNotificationSignature: String = ""
-    private var cachedArtColor: Int = 0
+    private var cachedArtKey: String = ""
     private var cachedArtwork: Bitmap? = null
 
     // Lightweight native MediaPlayer fallback for Android Auto cold-start playback
@@ -1379,6 +1396,7 @@ class RetroMediaService : MediaBrowserService() {
                 currentTitle = intent.getStringExtra(EXTRA_TITLE) ?: currentTitle
                 currentArtist = intent.getStringExtra(EXTRA_ARTIST) ?: currentArtist
                 currentAlbum = intent.getStringExtra(EXTRA_ALBUM) ?: currentAlbum
+                currentCoverArtPath = intent.getStringExtra(EXTRA_COVER_ART_PATH) ?: ""
                 currentLyricLine = intent.getStringExtra(EXTRA_LYRIC_LINE) ?: ""
                 currentPlaying = intent.getBooleanExtra(EXTRA_PLAYING, false)
                 currentBuffering = intent.getBooleanExtra(EXTRA_BUFFERING, false)
@@ -1451,7 +1469,7 @@ class RetroMediaService : MediaBrowserService() {
         playFallbackEntry(entry)
     }
 
-    private fun playFallbackEntry(entry: NativeTrackEntry) {
+    private fun playFallbackEntry(entry: NativeTrackEntry, resumeMs: Long = 0L) {
         if (entry.uri.isBlank()) return
         RetroAudioFocusManager.requestFocus(this)
         releaseFallbackPlayer()
@@ -1460,9 +1478,10 @@ class RetroMediaService : MediaBrowserService() {
         currentTitle = entry.title
         currentArtist = entry.artist.ifEmpty { if (entry.isStream) "Radio ${entry.genre}" else entry.album }
         currentAlbum = entry.album.ifEmpty { "RetroTape" }
+        currentCoverArtPath = entry.coverArtPath
         currentLyricLine = ""
         currentIsStream = entry.isStream
-        currentPositionMs = 0L
+        currentPositionMs = if (entry.isStream) 0L else resumeMs
         currentDurationMs = 0L
         currentPlaying = false
         currentBuffering = true
@@ -1481,6 +1500,12 @@ class RetroMediaService : MediaBrowserService() {
                     currentBuffering = false
                     currentPlaying = true
                     currentDurationMs = if (entry.isStream || player.duration < 0) 0L else player.duration.toLong()
+                    if (!entry.isStream && resumeMs > 1500L && currentDurationMs > resumeMs + 1000L) {
+                        try {
+                            player.seekTo(resumeMs.toInt())
+                            currentPositionMs = resumeMs
+                        } catch (_: Exception) {}
+                    }
                     player.start()
                     updateMediaSessionAndNotification(forceNotify = true)
                     syncHomeScreenWidget()
@@ -1526,7 +1551,8 @@ class RetroMediaService : MediaBrowserService() {
             ?: RetroMediaBridge.localTracks.firstOrNull()
             ?: RetroMediaBridge.radioStations.firstOrNull()
         if (target != null) {
-            playFallbackEntry(target)
+            val savedPos = if (target.isStream) 0L else RetroMediaBridge.loadLastPositionMs(this)
+            playFallbackEntry(target, resumeMs = savedPos)
         }
     }
 
@@ -1621,10 +1647,41 @@ class RetroMediaService : MediaBrowserService() {
         }
     }
 
-    private fun getArtworkBitmap(accentColor: Int): Bitmap {
-        if (cachedArtwork != null && cachedArtColor == accentColor) {
+    private fun decodeCoverBitmap(path: String): Bitmap? {
+        if (path.isBlank()) return null
+        val file = File(path)
+        if (!file.exists() || !file.isFile) return null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val decoded = BitmapFactory.decodeFile(path, opts) ?: return null
+            val scaled = Bitmap.createScaledBitmap(decoded, 256, 256, true)
+            if (scaled !== decoded) decoded.recycle()
+            scaled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun getArtworkBitmap(accentColor: Int, coverArtPath: String): Bitmap {
+        val key = if (coverArtPath.isNotBlank()) "cover:$coverArtPath" else "cassette:$accentColor"
+        if (cachedArtwork != null && cachedArtKey == key) {
             return cachedArtwork!!
         }
+
+        val realCover = decodeCoverBitmap(coverArtPath)
+        if (realCover != null) {
+            cachedArtKey = key
+            cachedArtwork = realCover
+            return realCover
+        }
+
         val size = 256
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
@@ -1665,13 +1722,13 @@ class RetroMediaService : MediaBrowserService() {
         paint.color = Color.rgb(24, 26, 33)
         canvas.drawRoundRect(RectF(62f, 172f, 194f, 198f), 6f, 6f, paint)
 
-        cachedArtColor = accentColor
+        cachedArtKey = key
         cachedArtwork = bmp
         return bmp
     }
 
     private fun updateMediaSessionAndNotification(forceNotify: Boolean) {
-        val artwork = getArtworkBitmap(currentAccentColor)
+        val artwork = getArtworkBitmap(currentAccentColor, currentCoverArtPath)
         val durationForMetadata = if (currentIsStream || currentDurationMs <= 0L) -1L else currentDurationMs
 
         // When synced lyrics are active, display the live lyric line directly on Lock Screen & Notification!
@@ -1723,7 +1780,7 @@ class RetroMediaService : MediaBrowserService() {
 
         // Power optimization: avoid calling startForeground() repeatedly when already foreground
         // and skip redundant notificationManager.notify() if visual content did not change.
-        val notifSignature = "$currentTitle|$displayedArtist|$displayedAlbum|$currentPlaying|$currentBuffering|$currentAccentColor"
+        val notifSignature = "$currentTitle|$displayedArtist|$displayedAlbum|$currentPlaying|$currentBuffering|$currentAccentColor|$currentCoverArtPath"
         val shouldStartFg = currentPlaying || currentBuffering
 
         if (shouldStartFg) {
@@ -2093,6 +2150,7 @@ class MainActivity : FlutterActivity() {
                             putExtra(RetroMediaService.EXTRA_TITLE, call.argument<String>("title") ?: "RetroTape")
                             putExtra(RetroMediaService.EXTRA_ARTIST, call.argument<String>("artist") ?: "")
                             putExtra(RetroMediaService.EXTRA_ALBUM, call.argument<String>("album") ?: "RetroTape")
+                            putExtra(RetroMediaService.EXTRA_COVER_ART_PATH, call.argument<String>("coverArtPath") ?: "")
                             putExtra(RetroMediaService.EXTRA_LYRIC_LINE, call.argument<String>("lyricLine") ?: "")
                             putExtra(RetroMediaService.EXTRA_PLAYING, call.argument<Boolean>("isPlaying") ?: false)
                             putExtra(RetroMediaService.EXTRA_BUFFERING, call.argument<Boolean>("isBuffering") ?: false)
@@ -2165,6 +2223,7 @@ class MainActivity : FlutterActivity() {
                                 album = (it["album"] as? String) ?: "",
                                 genre = (it["genre"] as? String) ?: "",
                                 uri = (it["uri"] as? String) ?: "",
+                                coverArtPath = (it["coverArtPath"] as? String) ?: "",
                                 isStream = (it["isStream"] as? Boolean) ?: false
                             )
                         }
