@@ -1511,7 +1511,7 @@ class RetroMediaService : MediaBrowserService() {
                     }
                 }
 
-                override fun onCustomAction(action: String?, extras: Bundle?) {
+                override fun onCustomAction(action: String, extras: Bundle?) {
                     if (action == CUSTOM_ACTION_TOGGLE_SHUFFLE) {
                         if (RetroMediaBridge.actionListener != null) {
                             RetroMediaBridge.dispatch("toggleShuffle")
