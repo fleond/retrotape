@@ -1254,10 +1254,6 @@ class AudioController extends ChangeNotifier {
     _isEjected = false;
     _statusMessage = null;
     _pendingResumePosition = Duration.zero;
-    if (item.preferredSkinId != null) {
-      _currentSkin = CassetteSkin.byId(item.preferredSkinId!);
-      _storage.saveSkinId(_currentSkin.id);
-    }
     final initialPos =
         (!item.isStream && startAt != null && startAt > Duration.zero)
             ? startAt

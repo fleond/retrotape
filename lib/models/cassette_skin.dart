@@ -7,22 +7,35 @@ enum CassetteWindowStyle {
 }
 
 enum CassetteLabelStyle {
-  /// Crisp white/cream paper sticker with wide ruled INDEX writing area,
-  /// iconic square side badge, bold bottom stripe & period markings
-  /// (Sony Low-Noise C60, TDK D90, Sony HF-S).
   whiteIndexClassic,
-
-  /// 1986 Maxell metallic-foil design with signature racing pinstripes
-  /// and an inset white/ivory ruled INDEX card for handwritten titles.
   maxell86,
-
-  /// Vintage 70s/80s colorful paper labels with bold horizontal or diagonal
-  /// racing stripes, white ruled INDEX strip & Noise Reduction IN/OUT boxes.
   retroStripes,
-
-  /// Crystal-clear or smoked polycarbonate shell exposing full spinning tape
-  /// reels, internal slip sheets, guide rollers & ribs with a crisp white INDEX bar.
   crystalClear,
+}
+
+/// Exact normalized geometry (0..1) of a studio macro cassette photograph so
+/// live spinning 3D reels, conserved-area magnetic tape spools, and handwritten
+/// ballpoint-pen song titles align pixel-perfectly with the real photo.
+class CassettePhotoSpec {
+  final String assetPath;
+  final double leftHubX;
+  final double rightHubX;
+  final double hubY;
+  final double hubRadiusFactor;
+  final Rect windowNorm;
+  final Rect indexNorm;
+  final bool hasPrintedGauge;
+
+  const CassettePhotoSpec({
+    required this.assetPath,
+    required this.leftHubX,
+    required this.rightHubX,
+    required this.hubY,
+    required this.hubRadiusFactor,
+    required this.windowNorm,
+    required this.indexNorm,
+    this.hasPrintedGauge = false,
+  });
 }
 
 class CassetteSkin {
@@ -56,6 +69,7 @@ class CassetteSkin {
   final bool hasMetallicSheen;
   final bool hasDiagonalStripes;
   final bool showNoiseReductionBoxes;
+  final CassettePhotoSpec? photoSpec;
 
   const CassetteSkin({
     required this.id,
@@ -88,6 +102,7 @@ class CassetteSkin {
     this.hasMetallicSheen = false,
     this.hasDiagonalStripes = false,
     this.showNoiseReductionBoxes = false,
+    this.photoSpec,
   });
 
   static const List<CassetteSkin> presets = [
@@ -110,15 +125,24 @@ class CassetteSkin {
       labelText: Color(0xFFF6E7C1),
       indexPaperColor: Color(0xFFF4EFE1),
       ruledLineColor: Color(0x66A88842),
-      inkColor: Color(0xFF1A3378),
+      inkColor: Color(0xFF18327A),
       windowBackground: Color(0xFF0A0B0E),
-      hubColor: Color(0xFFE6C269),
+      hubColor: Color(0xFFE0BC65),
       hubTeethColor: Color(0xFF1B1914),
-      tapeColor: Color(0xFF261D1A),
+      tapeColor: Color(0xFF2B201C),
       screwColor: Color(0xFFCBB06A),
       windowStyle: CassetteWindowStyle.maxellWide,
       labelStyle: CassetteLabelStyle.maxell86,
       hasMetallicSheen: true,
+      photoSpec: CassettePhotoSpec(
+        assetPath: 'assets/cassettes/maxell_chrome.png',
+        leftHubX: 0.296,
+        rightHubX: 0.704,
+        hubY: 0.445,
+        hubRadiusFactor: 0.088,
+        windowNorm: Rect.fromLTRB(0.398, 0.362, 0.602, 0.528),
+        indexNorm: Rect.fromLTRB(0.170, 0.205, 0.830, 0.338),
+      ),
     ),
     CassetteSkin(
       id: 'maxell_xliis_86',
@@ -138,15 +162,24 @@ class CassetteSkin {
       labelText: Color(0xFFF9EBD2),
       indexPaperColor: Color(0xFFF5EFE3),
       ruledLineColor: Color(0x66A62936),
-      inkColor: Color(0xFF1E2D6B),
+      inkColor: Color(0xFF1A2E6F),
       windowBackground: Color(0xFF09070A),
-      hubColor: Color(0xFFDAB059),
+      hubColor: Color(0xFFD8B05C),
       hubTeethColor: Color(0xFF211417),
-      tapeColor: Color(0xFF21181A),
+      tapeColor: Color(0xFF241A1C),
       screwColor: Color(0xFFD6A84E),
       windowStyle: CassetteWindowStyle.maxellWide,
       labelStyle: CassetteLabelStyle.maxell86,
       hasMetallicSheen: true,
+      photoSpec: CassettePhotoSpec(
+        assetPath: 'assets/cassettes/maxell_xliis_86.png',
+        leftHubX: 0.304,
+        rightHubX: 0.696,
+        hubY: 0.451,
+        hubRadiusFactor: 0.090,
+        windowNorm: Rect.fromLTRB(0.402, 0.370, 0.598, 0.534),
+        indexNorm: Rect.fromLTRB(0.180, 0.228, 0.845, 0.352),
+      ),
     ),
     CassetteSkin(
       id: 'maxell_ur_86',
@@ -166,14 +199,23 @@ class CassetteSkin {
       labelText: Color(0xFF1A1C21),
       indexPaperColor: Color(0xFFFAF9F5),
       ruledLineColor: Color(0x66D1262B),
-      inkColor: Color(0xFF183685),
+      inkColor: Color(0xFF163585),
       windowBackground: Color(0xFF101216),
-      hubColor: Color(0xFFF2F3F6),
+      hubColor: Color(0xFFF0F1F4),
       hubTeethColor: Color(0xFF262930),
       tapeColor: Color(0xFF3E2419),
       screwColor: Color(0xFFB7BDC9),
       windowStyle: CassetteWindowStyle.maxellWide,
       labelStyle: CassetteLabelStyle.maxell86,
+      photoSpec: CassettePhotoSpec(
+        assetPath: 'assets/cassettes/maxell_ur_86.png',
+        leftHubX: 0.305,
+        rightHubX: 0.695,
+        hubY: 0.445,
+        hubRadiusFactor: 0.089,
+        windowNorm: Rect.fromLTRB(0.402, 0.365, 0.598, 0.526),
+        indexNorm: Rect.fromLTRB(0.165, 0.242, 0.835, 0.348),
+      ),
     ),
     CassetteSkin(
       id: 'maxell_udsi_86',
@@ -202,6 +244,15 @@ class CassetteSkin {
       windowStyle: CassetteWindowStyle.maxellWide,
       labelStyle: CassetteLabelStyle.maxell86,
       hasMetallicSheen: true,
+      photoSpec: CassettePhotoSpec(
+        assetPath: 'assets/cassettes/maxell_udsi_86.png',
+        leftHubX: 0.305,
+        rightHubX: 0.695,
+        hubY: 0.445,
+        hubRadiusFactor: 0.089,
+        windowNorm: Rect.fromLTRB(0.402, 0.365, 0.598, 0.526),
+        indexNorm: Rect.fromLTRB(0.165, 0.242, 0.835, 0.348),
+      ),
     ),
     CassetteSkin(
       id: 'maxell_udsii_86',
@@ -230,6 +281,15 @@ class CassetteSkin {
       windowStyle: CassetteWindowStyle.maxellWide,
       labelStyle: CassetteLabelStyle.maxell86,
       hasMetallicSheen: true,
+      photoSpec: CassettePhotoSpec(
+        assetPath: 'assets/cassettes/maxell_udsii_86.png',
+        leftHubX: 0.296,
+        rightHubX: 0.704,
+        hubY: 0.445,
+        hubRadiusFactor: 0.088,
+        windowNorm: Rect.fromLTRB(0.398, 0.362, 0.602, 0.528),
+        indexNorm: Rect.fromLTRB(0.170, 0.205, 0.830, 0.338),
+      ),
     ),
     CassetteSkin(
       id: 'maxell_mx_86',
@@ -258,9 +318,18 @@ class CassetteSkin {
       windowStyle: CassetteWindowStyle.maxellWide,
       labelStyle: CassetteLabelStyle.maxell86,
       hasMetallicSheen: true,
+      photoSpec: CassettePhotoSpec(
+        assetPath: 'assets/cassettes/maxell_mx_86.png',
+        leftHubX: 0.304,
+        rightHubX: 0.696,
+        hubY: 0.451,
+        hubRadiusFactor: 0.090,
+        windowNorm: Rect.fromLTRB(0.402, 0.370, 0.598, 0.534),
+        indexNorm: Rect.fromLTRB(0.180, 0.228, 0.845, 0.352),
+      ),
     ),
 
-    // === ICONIC VINTAGE COLLECTION (INSPIRED BY REAL 70s-90s TAPES) ===
+    // === ICONIC VINTAGE STUDIO COLLECTION ===
     CassetteSkin(
       id: 'sony_c60_clear',
       name: 'Sony Low-Noise C60 \'78',
@@ -283,11 +352,20 @@ class CassetteSkin {
       windowBackground: Color(0xFF141518),
       hubColor: Color(0xFFF2F1EC),
       hubTeethColor: Color(0xFF202226),
-      tapeColor: Color(0xFF2A1B16),
+      tapeColor: Color(0xFF2E1E17),
       screwColor: Color(0xFFCFD6E0),
       windowStyle: CassetteWindowStyle.classicOval,
       labelStyle: CassetteLabelStyle.whiteIndexClassic,
       isTranslucent: true,
+      photoSpec: CassettePhotoSpec(
+        assetPath: 'assets/cassettes/sony_c60_clear.png',
+        leftHubX: 0.308,
+        rightHubX: 0.692,
+        hubY: 0.458,
+        hubRadiusFactor: 0.094,
+        windowNorm: Rect.fromLTRB(0.400, 0.372, 0.600, 0.542),
+        indexNorm: Rect.fromLTRB(0.305, 0.168, 0.865, 0.312),
+      ),
     ),
     CassetteSkin(
       id: 'agfa_orange_76',
@@ -307,7 +385,7 @@ class CassetteSkin {
       labelText: Color(0xFF2B1C12),
       indexPaperColor: Color(0xFFFAF6EC),
       ruledLineColor: Color(0x77C73B1E),
-      inkColor: Color(0xFF1E377D),
+      inkColor: Color(0xFF1A367E),
       windowBackground: Color(0xFF181412),
       hubColor: Color(0xFFF4F1E8),
       hubTeethColor: Color(0xFF2A221E),
@@ -316,6 +394,15 @@ class CassetteSkin {
       windowStyle: CassetteWindowStyle.classicOval,
       labelStyle: CassetteLabelStyle.retroStripes,
       showNoiseReductionBoxes: true,
+      photoSpec: CassettePhotoSpec(
+        assetPath: 'assets/cassettes/agfa_orange_76.png',
+        leftHubX: 0.299,
+        rightHubX: 0.701,
+        hubY: 0.464,
+        hubRadiusFactor: 0.092,
+        windowNorm: Rect.fromLTRB(0.398, 0.382, 0.602, 0.546),
+        indexNorm: Rect.fromLTRB(0.180, 0.200, 0.825, 0.338),
+      ),
     ),
     CassetteSkin(
       id: 'olive_racing_79',
@@ -345,11 +432,21 @@ class CassetteSkin {
       labelStyle: CassetteLabelStyle.retroStripes,
       hasDiagonalStripes: true,
       showNoiseReductionBoxes: true,
+      photoSpec: CassettePhotoSpec(
+        assetPath: 'assets/cassettes/olive_racing_79.png',
+        leftHubX: 0.308,
+        rightHubX: 0.692,
+        hubY: 0.446,
+        hubRadiusFactor: 0.091,
+        windowNorm: Rect.fromLTRB(0.404, 0.366, 0.596, 0.486),
+        indexNorm: Rect.fromLTRB(0.170, 0.176, 0.785, 0.308),
+        hasPrintedGauge: true,
+      ),
     ),
     CassetteSkin(
       id: 'crystal_ice_92',
       name: 'Crystal Clear C60 \'92',
-      subtitle: 'Transparente hielo · carretes visibles',
+      subtitle: 'Acrílico cristal hielo · 1992',
       brandHeader: 'STEREO CASSETTE',
       typeBadge: 'C60',
       biasText: 'HIGH OUTPUT · LOW NOISE · 2×30 MIN',
@@ -365,14 +462,23 @@ class CassetteSkin {
       indexPaperColor: Color(0xFFF9FAF8),
       ruledLineColor: Color(0x666E7C8E),
       inkColor: Color(0xFF173A8A),
-      windowBackground: Color(0x44181E24),
+      windowBackground: Color(0xFF161B22),
       hubColor: Color(0xFFF4F6F9),
       hubTeethColor: Color(0xFF2B313B),
-      tapeColor: Color(0xFF563222),
+      tapeColor: Color(0xFF42271B),
       screwColor: Color(0xFFD5DCE6),
       windowStyle: CassetteWindowStyle.maxellWide,
       labelStyle: CassetteLabelStyle.crystalClear,
       isTranslucent: true,
+      photoSpec: CassettePhotoSpec(
+        assetPath: 'assets/cassettes/crystal_ice_92.png',
+        leftHubX: 0.308,
+        rightHubX: 0.692,
+        hubY: 0.458,
+        hubRadiusFactor: 0.094,
+        windowNorm: Rect.fromLTRB(0.400, 0.372, 0.600, 0.542),
+        indexNorm: Rect.fromLTRB(0.305, 0.168, 0.865, 0.312),
+      ),
     ),
     CassetteSkin(
       id: 'tdk_classic',
@@ -401,11 +507,20 @@ class CassetteSkin {
       windowStyle: CassetteWindowStyle.classicOval,
       labelStyle: CassetteLabelStyle.whiteIndexClassic,
       showNoiseReductionBoxes: true,
+      photoSpec: CassettePhotoSpec(
+        assetPath: 'assets/cassettes/tdk_classic.png',
+        leftHubX: 0.306,
+        rightHubX: 0.694,
+        hubY: 0.446,
+        hubRadiusFactor: 0.089,
+        windowNorm: Rect.fromLTRB(0.402, 0.366, 0.598, 0.526),
+        indexNorm: Rect.fromLTRB(0.175, 0.185, 0.840, 0.318),
+      ),
     ),
     CassetteSkin(
       id: 'sony_hfs_88',
       name: 'Sony HF-S \'88',
-      subtitle: 'Naranja eléctrico y blanco · 1988',
+      subtitle: 'Naranja eléctrico y crema · 1988',
       brandHeader: 'SONY  HIGH FIDELITY',
       typeBadge: 'HF-S 90',
       biasText: 'TYPE I · NORMAL BIAS 120µs · SUPER FINE',
@@ -429,6 +544,15 @@ class CassetteSkin {
       windowStyle: CassetteWindowStyle.classicOval,
       labelStyle: CassetteLabelStyle.whiteIndexClassic,
       showNoiseReductionBoxes: true,
+      photoSpec: CassettePhotoSpec(
+        assetPath: 'assets/cassettes/sony_hfs_88.png',
+        leftHubX: 0.306,
+        rightHubX: 0.694,
+        hubY: 0.446,
+        hubRadiusFactor: 0.089,
+        windowNorm: Rect.fromLTRB(0.402, 0.366, 0.598, 0.526),
+        indexNorm: Rect.fromLTRB(0.175, 0.185, 0.840, 0.318),
+      ),
     ),
     CassetteSkin(
       id: 'basf_chrome_79',
@@ -457,6 +581,15 @@ class CassetteSkin {
       windowStyle: CassetteWindowStyle.vintageRect,
       labelStyle: CassetteLabelStyle.retroStripes,
       showNoiseReductionBoxes: true,
+      photoSpec: CassettePhotoSpec(
+        assetPath: 'assets/cassettes/basf_chrome_79.png',
+        leftHubX: 0.306,
+        rightHubX: 0.694,
+        hubY: 0.449,
+        hubRadiusFactor: 0.090,
+        windowNorm: Rect.fromLTRB(0.401, 0.368, 0.599, 0.530),
+        indexNorm: Rect.fromLTRB(0.150, 0.186, 0.850, 0.322),
+      ),
     ),
     CassetteSkin(
       id: 'basf_lh_84',
@@ -485,6 +618,15 @@ class CassetteSkin {
       windowStyle: CassetteWindowStyle.classicOval,
       labelStyle: CassetteLabelStyle.retroStripes,
       showNoiseReductionBoxes: true,
+      photoSpec: CassettePhotoSpec(
+        assetPath: 'assets/cassettes/basf_lh_84.png',
+        leftHubX: 0.306,
+        rightHubX: 0.694,
+        hubY: 0.449,
+        hubRadiusFactor: 0.090,
+        windowNorm: Rect.fromLTRB(0.401, 0.368, 0.599, 0.530),
+        indexNorm: Rect.fromLTRB(0.150, 0.186, 0.850, 0.322),
+      ),
     ),
     CassetteSkin(
       id: 'clear_smoke',
@@ -505,7 +647,7 @@ class CassetteSkin {
       indexPaperColor: Color(0xFFF4F6F8),
       ruledLineColor: Color(0x7742C4A8),
       inkColor: Color(0xFF19357E),
-      windowBackground: Color(0x6614191F),
+      windowBackground: Color(0xFF14191F),
       hubColor: Color(0xFFEBEFF5),
       hubTeethColor: Color(0xFF2C3540),
       tapeColor: Color(0xFF3A2119),
@@ -513,6 +655,15 @@ class CassetteSkin {
       windowStyle: CassetteWindowStyle.maxellWide,
       labelStyle: CassetteLabelStyle.crystalClear,
       isTranslucent: true,
+      photoSpec: CassettePhotoSpec(
+        assetPath: 'assets/cassettes/clear_smoke.png',
+        leftHubX: 0.308,
+        rightHubX: 0.692,
+        hubY: 0.458,
+        hubRadiusFactor: 0.094,
+        windowNorm: Rect.fromLTRB(0.400, 0.372, 0.600, 0.542),
+        indexNorm: Rect.fromLTRB(0.305, 0.168, 0.865, 0.312),
+      ),
     ),
     CassetteSkin(
       id: 'synthwave_neon',
@@ -541,6 +692,15 @@ class CassetteSkin {
       windowStyle: CassetteWindowStyle.maxellWide,
       labelStyle: CassetteLabelStyle.maxell86,
       hasNeonGlow: true,
+      photoSpec: CassettePhotoSpec(
+        assetPath: 'assets/cassettes/synthwave_neon.png',
+        leftHubX: 0.304,
+        rightHubX: 0.696,
+        hubY: 0.451,
+        hubRadiusFactor: 0.090,
+        windowNorm: Rect.fromLTRB(0.402, 0.370, 0.598, 0.534),
+        indexNorm: Rect.fromLTRB(0.180, 0.228, 0.845, 0.352),
+      ),
     ),
   ];
 

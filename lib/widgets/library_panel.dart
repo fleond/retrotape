@@ -7,6 +7,7 @@ import '../services/audio_controller.dart';
 import '../theme/retro_theme.dart';
 import 'add_radio_dialog.dart';
 import 'cassette_painter.dart';
+import 'cassette_photo_layers.dart';
 import 'lyrics_panel.dart';
 import 'mixtapes_tab.dart';
 import 'radio_browser_sheet.dart';
@@ -762,22 +763,28 @@ class _LibraryPanelState extends State<LibraryPanel>
                     children: [
                       Expanded(
                         child: Center(
-                          child: AspectRatio(
-                            aspectRatio: 1.58,
-                            child: CustomPaint(
-                              painter: CassettePainter(
-                                skin: skin,
-                                title: skin.name,
-                                subtitle: skin.typeBadge,
-                                isSideB: false,
-                                isStream: false,
-                                progress: 0.35,
-                                leftReelAngle: 0.4,
-                                rightReelAngle: 1.1,
-                                isPlaying: selected,
-                              ),
-                            ),
-                          ),
+                          child: skin.photoSpec != null
+                              ? CassetteSkinThumbnail(
+                                  skin: skin,
+                                  title: skin.name,
+                                  subtitle: skin.typeBadge,
+                                )
+                              : AspectRatio(
+                                  aspectRatio: 1.58,
+                                  child: CustomPaint(
+                                    painter: CassettePainter(
+                                      skin: skin,
+                                      title: skin.name,
+                                      subtitle: skin.typeBadge,
+                                      isSideB: false,
+                                      isStream: false,
+                                      progress: 0.35,
+                                      leftReelAngle: 0.4,
+                                      rightReelAngle: 1.1,
+                                      isPlaying: selected,
+                                    ),
+                                  ),
+                                ),
                         ),
                       ),
                       const SizedBox(height: 8),

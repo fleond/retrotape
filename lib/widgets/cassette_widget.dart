@@ -4,6 +4,7 @@ import 'package:flutter/scheduler.dart';
 import '../models/cassette_skin.dart';
 import '../services/audio_controller.dart';
 import 'cassette_painter.dart';
+import 'cassette_photo_layers.dart';
 
 class _ReelRepaintNotifier extends ChangeNotifier {
   void notify() => notifyListeners();
@@ -193,27 +194,71 @@ class _CassetteWidgetState extends State<CassetteWidget>
                 ),
               ],
             ),
-            child: RepaintBoundary(
-              child: AspectRatio(
-                aspectRatio: 1.58,
-                child: CustomPaint(
-                  painter: CassettePainter(
-                    skin: widget.skin,
-                    title: widget.title,
-                    subtitle: widget.subtitle,
-                    isSideB: widget.isSideB,
-                    isStream: widget.isStream,
-                    progress: _effectiveProgress(),
-                    leftReelAngle: _leftAngle,
-                    rightReelAngle: _rightAngle,
-                    isPlaying: isPlaying,
-                    progressGetter: _effectiveProgress,
-                    leftAngleGetter: () => _leftAngle,
-                    rightAngleGetter: () => _rightAngle,
-                    repaint: _repaint,
-                  ),
-                ),
-              ),
+            child: AspectRatio(
+              aspectRatio: 1.58,
+              child: widget.skin.photoSpec != null
+                  ? Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        // Layer 1 (30 FPS GPU-isolated): spinning 3D reels & tape packs
+                        RepaintBoundary(
+                          child: CustomPaint(
+                            painter: CassettePhotoReelsPainter(
+                              skin: widget.skin,
+                              spec: widget.skin.photoSpec!,
+                              progress: _effectiveProgress(),
+                              leftReelAngle: _leftAngle,
+                              rightReelAngle: _rightAngle,
+                              progressGetter: _effectiveProgress,
+                              leftAngleGetter: () => _leftAngle,
+                              rightAngleGetter: () => _rightAngle,
+                              repaint: _repaint,
+                            ),
+                          ),
+                        ),
+                        // Layer 2 (static GPU texture): real studio macro photograph with alpha window cutouts
+                        RepaintBoundary(
+                          child: Image.asset(
+                            widget.skin.photoSpec!.assetPath,
+                            fit: BoxFit.fill,
+                            filterQuality: FilterQuality.medium,
+                            gaplessPlayback: true,
+                          ),
+                        ),
+                        // Layer 3 (static until song/side changes): acrylic glare + handwritten pen title on INDEX lines
+                        RepaintBoundary(
+                          child: CustomPaint(
+                            painter: CassettePhotoOverlayPainter(
+                              skin: widget.skin,
+                              spec: widget.skin.photoSpec!,
+                              title: widget.title,
+                              subtitle: widget.subtitle,
+                              isSideB: widget.isSideB,
+                              isStream: widget.isStream,
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : RepaintBoundary(
+                      child: CustomPaint(
+                        painter: CassettePainter(
+                          skin: widget.skin,
+                          title: widget.title,
+                          subtitle: widget.subtitle,
+                          isSideB: widget.isSideB,
+                          isStream: widget.isStream,
+                          progress: _effectiveProgress(),
+                          leftReelAngle: _leftAngle,
+                          rightReelAngle: _rightAngle,
+                          isPlaying: isPlaying,
+                          progressGetter: _effectiveProgress,
+                          leftAngleGetter: () => _leftAngle,
+                          rightAngleGetter: () => _rightAngle,
+                          repaint: _repaint,
+                        ),
+                      ),
+                    ),
             ),
           ),
         ),

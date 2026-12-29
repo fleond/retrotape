@@ -15,6 +15,7 @@ import 'package:retrotape/services/radio_browser_service.dart';
 import 'package:retrotape/services/storage_service.dart';
 import 'package:retrotape/services/translation_service.dart';
 import 'package:retrotape/widgets/cassette_painter.dart';
+import 'package:retrotape/widgets/cassette_photo_layers.dart';
 import 'package:retrotape/widgets/synced_lyrics_view.dart';
 import 'package:retrotape/widgets/transport_deck.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -77,6 +78,10 @@ void main() {
       CassetteLabelStyle.crystalClear,
     );
     expect(CassetteSkin.byId('olive_racing_79').hasDiagonalStripes, isTrue);
+    for (final skin in CassetteSkin.presets) {
+      expect(skin.photoSpec, isNotNull, reason: '${skin.id} must have photoSpec');
+      expect(skin.photoSpec!.assetPath, startsWith('assets/cassettes/'));
+    }
     expect(CassetteSkin.byId('unknown_id').id, CassetteSkin.presets.first.id);
   });
 
@@ -624,5 +629,64 @@ void main() {
     );
     await tester.pump();
     expect(find.byType(CustomPaint), findsWidgets);
+  });
+
+  test('Selected cassette skin persists across track changes even when tracks have preferredSkinId',
+      () async {
+    final storage = StorageService();
+    const tracks = [
+      AudioItem(
+        id: 'sk_1',
+        title: 'Song A',
+        subtitle: 'Artist A',
+        uri: '/music/a.mp3',
+        isStream: false,
+        preferredSkinId: 'maxell_chrome',
+      ),
+      AudioItem(
+        id: 'sk_2',
+        title: 'Song B',
+        subtitle: 'Artist B',
+        uri: '/music/b.mp3',
+        isStream: false,
+        preferredSkinId: 'tdk_classic',
+      ),
+    ];
+    await storage.saveLocalTracks(tracks);
+
+    final ctrl = AudioController(storage: storage, enableAudioEngine: false);
+    addTearDown(ctrl.dispose);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    await ctrl.selectSkin(CassetteSkin.byId('sony_c60_clear'));
+    expect(ctrl.currentSkin.id, 'sony_c60_clear');
+
+    await ctrl.playItem(tracks[0], playSfx: false);
+    expect(ctrl.currentSkin.id, 'sony_c60_clear');
+
+    await ctrl.nextTrack();
+    expect(ctrl.currentItem?.id, 'sk_2');
+    expect(ctrl.currentSkin.id, 'sony_c60_clear');
+  });
+
+  testWidgets('CassetteSkinThumbnail renders photorealistic 3-layer stack cleanly',
+      (WidgetTester tester) async {
+    final skin = CassetteSkin.byId('sony_c60_clear');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 320,
+            child: CassetteSkinThumbnail(
+              skin: skin,
+              title: 'No Need To Argue',
+              subtitle: 'The Cranberries',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(Image), findsOneWidget);
   });
 }
