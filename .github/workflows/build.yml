@@ -112,7 +112,7 @@ jobs:
             "$AAPT2" dump resources dist/RetroTape-android-arm64-v8a.apk | grep -q "layout/widget_retro_cassette"
             "$AAPT2" dump resources dist/RetroTape-android-arm64-v8a.apk | grep -q "xml/retro_cassette_widget_info"
             echo "OK: notification icons & Retro Cassette home widget resources are present inside release APK!"
-            "$AAPT2" dump xmltree dist/RetroTape-android-arm64-v8a.apk --file AndroidManifest.xml | grep -E "RetroMediaService|MediaBrowserService|RetroCassetteWidgetProvider|APPWIDGET_UPDATE|FOREGROUND_SERVICE_MEDIA_PLAYBACK|POST_NOTIFICATIONS|automotive_app_desc"
+            "$AAPT2" dump xmltree dist/RetroTape-android-arm64-v8a.apk --file AndroidManifest.xml | grep -E "RetroMediaService|MediaBrowserService|RetroCassetteWidgetProvider|APPWIDGET_UPDATE|FOREGROUND_SERVICE_MEDIA_PLAYBACK|POST_NOTIFICATIONS|REQUEST_IGNORE_BATTERY_OPTIMIZATIONS|automotive_app_desc"
           fi
 
       - name: Clean temporary keystore files
@@ -228,17 +228,14 @@ jobs:
           - **Windows x64 (portátil):** `RetroTape-windows-x64.zip` *(descomprimir y ejecutar `retrotape.exe`)*
           - **Linux x64 (portátil):** `RetroTape-linux-x64.tar.gz` *(requiere `libmpv` instalado)*
 
-          ### Novedades en esta versión (`v2.5.0`)
-          - **Árbol real de carpetas y reproducción por carpeta en MÚSICA:**
-            - Nuevo selector **Lista / Árbol de carpetas** para explorar la estructura exacta de subcarpetas de tu disco con barra de navegación (*breadcrumbs* `Raíz › Rock › Queen`) y botón **↑ Subir**.
-            - Botón directo **▶ Reproducir carpeta** y **🔀 Aleatorio** en cada carpeta (y en la barra superior de la carpeta abierta): al reproducir una carpeta, **Anterior / Siguiente** se mantienen estrictamente dentro de las canciones de esa carpeta.
-          - **Búsqueda mejorada y corrección de la tecla Espacio:**
-            - Búsqueda multipalabra sin distinguir tildes/acentos por título, artista, álbum, carpeta y ruta, con contador de coincidencias y botón **▶ Reproducir resultados**.
-            - La tecla **Espacio** (y flechas) ya **nunca activa reproducir/pausar mientras escribes** en cualquier buscador o cuadro de texto (sigue funcionando normalmente fuera de los campos de texto).
-          - **Buscador y filtros en el creador de listas (Mixtapes) + «Agregar a una lista...» en los tres puntos (`⋮`):**
-            - El diálogo **Crear Mixtape (Lado A / B)** ahora incluye buscador en tiempo real, filtros rápidos (**Todas / Elegidas / Favoritos / Carpetas**) y botón **+ Agregar visibles**.
-            - El menú de tres puntos (`⋮`) de **cada canción** ahora incluye **«Agregar a una lista...»**, abriendo un selector donde puedes añadirla al **Lado A** o **Lado B** de cualquier lista existente o **crear una lista nueva al instante** con esa canción.
-          - **Incluye todo lo construido hasta `v2.4.1` (16 cassettes fotorrealistas calibrados al sub-píxel con escritura a mano `Kalam`, Aleatorio en Android Auto, teclas `⏮ PREV`/`⏭ NEXT`, escritorio sin scroll, Karaoke auto-centrado, traducción al español con caché offline, EQ 10 bandas, Radio 2.0 y firma oficial `CN=RetroTape`).**
+          ### Novedades en esta versión (`v2.6.0`)
+          - **Optimización extrema de batería y supervivencia en segundo plano en Android:**
+            - **Motor `libmpv` configurado exclusivamente para audio:** desactiva por completo los hilos de decodificación de video y carátulas MJPEG (`vid=no`, `audio-display=no`, `vo=null`, buffer de `4 MB` en lugar de `32 MB` y 1 solo hilo de audio), reduciendo drásticamente el consumo de CPU y RAM.
+            - **Cero spam de bitmaps / notificaciones / widget con pantalla apagada:** cuando apagas la pantalla, el servicio nativo omite serializar bitmaps de 262 KB en `MediaMetadata`, evita republicar notificaciones repetidas y omite actualizaciones del widget (y 0 escrituras si no tienes el widget fijado), refrescando todo al instante en cuanto vuelves a encender la pantalla (`ACTION_SCREEN_ON`).
+            - **Reducción del 97% en eventos Dart en segundo plano y 83% menos escrituras en disco:** el listener de posición pasa a 1 Hz con pantalla apagada, se eliminó el ping redundante cada 15 s (Android extrapola la barra de progreso nativamente) y la posición se guarda cada 30 s (más inmediatamente al pausar/cambiar pista).
+            - **Supervivencia real en segundo plano (`PARTIAL_WAKE_LOCK` + `WifiLock` + `START_STICKY` + botón «Sin restricciones»):** mantiene la música viva en Doze y Android Auto (liberando bloqueos al pausar/detener) e incluye un indicador con botón de 1 toque dentro del panel **Ecualizador / Ajustes** para desactivar las restricciones agresivas de batería de Android (Samsung, Xiaomi, Motorola, etc.).
+            - **Menor consumo de GPU en primer plano:** animación suave a 20 FPS en carretes, 18 FPS en medidor VU, detención nativa inmediata del `Visualizer` en `MainActivity.onPause()`, y miniaturas de skins decodificadas al tamaño exacto (`cacheWidth: 340`).
+          - **Incluye todo lo construido hasta `v2.5.0` (Árbol de carpetas y reproducción por carpeta, Espacio protegido al buscar, buscador en Mixtapes, «Agregar a una lista...» en `⋮`, 16 cassettes fotorrealistas calibrados al sub-píxel, Aleatorio en Android Auto, traducción al español con caché offline, Karaoke auto-centrado y firma oficial `CN=RetroTape`).**
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then

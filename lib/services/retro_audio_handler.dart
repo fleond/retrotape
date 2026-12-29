@@ -202,6 +202,31 @@ class NativeMediaBridge {
     }
   }
 
+  /// Checks whether Android battery optimizations are already disabled for RetroTape.
+  Future<bool> isIgnoringBatteryOptimizations() async {
+    if (!_enabled) return true;
+    try {
+      final ignoring =
+          await _channel.invokeMethod<bool>('isIgnoringBatteryOptimizations');
+      return ignoring ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Opens the official Android system dialog to exempt RetroTape from OEM
+  /// background battery killing so music never stops when screen is off.
+  Future<bool> requestIgnoreBatteryOptimizations() async {
+    if (!_enabled) return true;
+    try {
+      final ok = await _channel
+          .invokeMethod<bool>('requestIgnoreBatteryOptimizations');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Stops and removes the native Android foreground notification & MediaSession.
   Future<void> stopPlayback() async {
     if (!_enabled || !_hasStartedSession) return;

@@ -829,5 +829,11 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pump(const Duration(milliseconds: 80));
     expect(ctrl.isPlaying, isFalse);
+
+    // Battery optimization status & background lifecycle stay safe in tests
+    expect(ctrl.ignoringBatteryOptimizations, isTrue);
+    await ctrl.refreshBatteryOptimizationStatus();
+    ctrl.setAppInForeground(false);
+    ctrl.setAppInForeground(true);
   });
 }

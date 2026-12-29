@@ -542,6 +542,7 @@ class CassetteSkinThumbnail extends StatelessWidget {
           Image.asset(
             spec.assetPath,
             fit: BoxFit.fill,
+            cacheWidth: 340,
             filterQuality: FilterQuality.medium,
             gaplessPlayback: true,
           ),

@@ -106,9 +106,9 @@ class _VuMeterWidgetState extends State<VuMeterWidget>
   }
 
   void _onTick(Duration elapsed) {
-    // Cap VU meter repaints to ~24 FPS (42 ms) — classic analog needle feel with 80% less CPU/GPU.
+    // Cap VU meter repaints to ~18 FPS (55 ms) — authentic damped analog needle feel with minimal GPU load.
     if (_lastPaintElapsed != Duration.zero &&
-        (elapsed - _lastPaintElapsed).inMilliseconds < 42) {
+        (elapsed - _lastPaintElapsed).inMilliseconds < 55) {
       return;
     }
     _lastPaintElapsed = elapsed;

@@ -138,8 +138,8 @@ class _CassetteWidgetState extends State<CassetteWidget>
         (_rightAngle + (baseRadPerSec * _currentLinearSpeed / rightR) * dt) %
             (pi * 2);
 
-    // Cap GPU repaints to ~30 FPS (33 ms) — smooth reel spin with 75% less GPU load on 120Hz phones.
-    if ((elapsed - _lastPaintElapsed).inMilliseconds >= 33) {
+    // Cap GPU repaints to ~20 FPS (50 ms) — smooth realistic reel spin with 83% less GPU load on 120Hz phones.
+    if ((elapsed - _lastPaintElapsed).inMilliseconds >= 50) {
       _lastPaintElapsed = elapsed;
       _repaint.notify();
     }

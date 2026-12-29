@@ -431,6 +431,8 @@ class RetroCassetteWidgetProvider : AppWidgetProvider() {
 
         private var cachedFramesKey: String = ""
         private var cachedReelFrames: Array<Bitmap>? = null
+        private var lastWidgetSignature: String = ""
+        private var lastWidgetUpdateMs: Long = 0L
 
         private val FRAME_VIEW_IDS = intArrayOf(
             R.id.widget_reel_frame_0,
@@ -451,10 +453,43 @@ class RetroCassetteWidgetProvider : AppWidgetProvider() {
             labelBgColor: Int,
             labelTextColor: Int,
             skinName: String,
-            progress: Float
+            progress: Float,
+            force: Boolean = false
         ) {
+            // Zero work & zero disk writes if the user has no cassette widget pinned!
+            val manager = AppWidgetManager.getInstance(context)
+            val component = ComponentName(context, RetroCassetteWidgetProvider::class.java)
+            val ids = manager.getAppWidgetIds(component)
+            if (ids.isEmpty()) return
+
+            val progressBucket = (progress.coerceIn(0f, 1f) * 20f).toInt().coerceIn(0, 20)
+            val sig = "$title|$subtitle|$isPlaying|$accentColor|$shellColor|$labelBgColor|$labelTextColor|$skinName|$progressBucket"
+            val nowMs = System.currentTimeMillis()
+
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val prevPlaying = prefs.getBoolean("isPlaying", false)
+            val prevTitle = prefs.getString("title", "") ?: ""
+            val stateChanged = (isPlaying != prevPlaying) || (title != prevTitle)
+
+            // Save battery: if screen is completely off and play-state did not change,
+            // skip disk writes and Binder IPC until screen turns on!
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (!force && pm != null && !pm.isInteractive && !stateChanged) {
+                return
+            }
+
+            if (!force && sig == lastWidgetSignature) {
+                return
+            }
+
+            // Throttle lyric-only / progress-only widget bitmap pushes to >= 4s
+            if (!force && !stateChanged && (nowMs - lastWidgetUpdateMs) < 4000L) {
+                return
+            }
+
+            lastWidgetSignature = sig
+            lastWidgetUpdateMs = nowMs
+
             prefs.edit()
                 .putString("title", title)
                 .putString("subtitle", subtitle)
@@ -466,13 +501,6 @@ class RetroCassetteWidgetProvider : AppWidgetProvider() {
                 .putString("skinName", skinName)
                 .putFloat("progress", progress)
                 .apply()
-
-            // Save battery: if screen is completely off and playback state did not stop,
-            // skip Binder IPC until the screen turns on or playback pauses/stops.
-            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            if (pm != null && !pm.isInteractive && isPlaying == prevPlaying) {
-                return
-            }
 
             updateAllWidgets(context)
         }
@@ -907,10 +935,12 @@ import android.media.MediaPlayer
 import android.media.browse.MediaBrowser
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.service.media.MediaBrowserService
 import org.json.JSONArray
 import org.json.JSONObject
@@ -1395,13 +1425,74 @@ class RetroMediaService : MediaBrowserService() {
 
     private var isInForeground: Boolean = false
     private var lastNotificationSignature: String = ""
+    private var lastMetadataSignature: String = ""
+    private var lastCoreTrackSignature: String = ""
+    private var lastPlaybackSignature: String = ""
     private var cachedArtKey: String = ""
     private var cachedArtwork: Bitmap? = null
+
+    // Power-safe WakeLock & WifiLock held ONLY while audio is actively playing/buffering
+    private var playbackWakeLock: PowerManager.WakeLock? = null
+    private var streamWifiLock: WifiManager.WifiLock? = null
 
     // Lightweight native MediaPlayer fallback for Android Auto cold-start playback
     // when the phone is locked and Flutter/MainActivity is not running yet.
     private var fallbackPlayer: MediaPlayer? = null
     private var fallbackTrack: NativeTrackEntry? = null
+
+    private val screenOnReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_ON && (currentPlaying || currentBuffering)) {
+                updateMediaSessionAndNotification(forceNotify = true)
+                syncHomeScreenWidget(force = true)
+            }
+        }
+    }
+
+    private fun isScreenInteractive(): Boolean {
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+        return pm.isInteractive
+    }
+
+    private fun updateWakeLocks(active: Boolean, isStream: Boolean) {
+        try {
+            if (active) {
+                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                if (pm != null) {
+                    val wl = playbackWakeLock ?: pm.newWakeLock(
+                        PowerManager.PARTIAL_WAKE_LOCK,
+                        "RetroTape:PlaybackWakeLock"
+                    ).apply {
+                        setReferenceCounted(false)
+                        playbackWakeLock = this
+                    }
+                    // Safe 2-hour timeout refreshed per track so it can never leak permanently
+                    wl.acquire(2L * 60L * 60L * 1000L)
+                }
+                if (isStream) {
+                    val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                    if (wm != null) {
+                        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                        } else {
+                            @Suppress("DEPRECATION")
+                            WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                        }
+                        val wfl = streamWifiLock ?: wm.createWifiLock(mode, "RetroTape:StreamWifiLock").apply {
+                            setReferenceCounted(false)
+                            streamWifiLock = this
+                        }
+                        if (!wfl.isHeld) wfl.acquire()
+                    }
+                } else {
+                    if (streamWifiLock?.isHeld == true) streamWifiLock?.release()
+                }
+            } else {
+                if (playbackWakeLock?.isHeld == true) playbackWakeLock?.release()
+                if (streamWifiLock?.isHeld == true) streamWifiLock?.release()
+            }
+        } catch (_: Exception) {}
+    }
 
     private val becomingNoisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -1441,10 +1532,13 @@ class RetroMediaService : MediaBrowserService() {
         ensureNotificationChannel()
 
         val noisyFilter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+        val screenFilter = IntentFilter(Intent.ACTION_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(becomingNoisyReceiver, noisyFilter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(screenOnReceiver, screenFilter, Context.RECEIVER_NOT_EXPORTED)
         } else {
             registerReceiver(becomingNoisyReceiver, noisyFilter)
+            registerReceiver(screenOnReceiver, screenFilter)
         }
 
         mediaSession = MediaSession(this, "RetroTapeMediaSession").apply {
@@ -1567,9 +1661,10 @@ class RetroMediaService : MediaBrowserService() {
                 if (currentPlaying || currentBuffering) {
                     RetroAudioFocusManager.ensureFocus(this)
                 }
+                updateWakeLocks(active = currentPlaying || currentBuffering, isStream = currentIsStream)
 
                 updateMediaSessionAndNotification(forceNotify = false)
-                syncHomeScreenWidget()
+                syncHomeScreenWidget(force = false)
             }
             ACTION_PLAY_PAUSE -> {
                 if (RetroMediaBridge.actionListener != null) {
@@ -1603,16 +1698,17 @@ class RetroMediaService : MediaBrowserService() {
             }
             ACTION_STOP_SERVICE -> {
                 releaseFallbackPlayer()
+                updateWakeLocks(active = false, isStream = false)
                 RetroAudioFocusManager.abandonFocus()
                 currentPlaying = false
                 currentBuffering = false
                 currentLyricLine = ""
                 updateStoppedState()
-                syncHomeScreenWidget()
+                syncHomeScreenWidget(force = true)
                 stopSelf()
             }
         }
-        return START_NOT_STICKY
+        return if (currentPlaying || currentBuffering) START_STICKY else START_NOT_STICKY
     }
 
     // ---- Android Auto Cold-Start Fallback Playback ----
@@ -1659,6 +1755,7 @@ class RetroMediaService : MediaBrowserService() {
         currentDurationMs = 0L
         currentPlaying = false
         currentBuffering = true
+        updateWakeLocks(active = true, isStream = entry.isStream)
         updateMediaSessionAndNotification(forceNotify = true)
 
         try {
@@ -1714,8 +1811,9 @@ class RetroMediaService : MediaBrowserService() {
                 mp.start()
                 currentPlaying = true
                 currentPositionMs = mp.currentPosition.toLong().coerceAtLeast(0L)
+                updateWakeLocks(active = true, isStream = currentIsStream)
                 updateMediaSessionAndNotification(forceNotify = true)
-                syncHomeScreenWidget()
+                syncHomeScreenWidget(force = true)
             } catch (_: Exception) {}
             return
         }
@@ -1738,8 +1836,9 @@ class RetroMediaService : MediaBrowserService() {
             }
             currentPlaying = false
             currentPositionMs = mp.currentPosition.toLong().coerceAtLeast(0L)
+            updateWakeLocks(active = false, isStream = false)
             updateMediaSessionAndNotification(forceNotify = true)
-            syncHomeScreenWidget()
+            syncHomeScreenWidget(force = true)
         } catch (_: Exception) {}
     }
 
@@ -1791,7 +1890,7 @@ class RetroMediaService : MediaBrowserService() {
         startActivity(openIntent)
     }
 
-    private fun syncHomeScreenWidget() {
+    private fun syncHomeScreenWidget(force: Boolean = false) {
         val displaySubtitle = if (currentLyricLine.isNotEmpty()) {
             "♪ $currentLyricLine"
         } else {
@@ -1812,7 +1911,8 @@ class RetroMediaService : MediaBrowserService() {
             labelBgColor = currentLabelBgColor,
             labelTextColor = currentLabelTextColor,
             skinName = currentSkinName,
-            progress = progress
+            progress = progress,
+            force = force
         )
     }
 
@@ -1912,8 +2012,31 @@ class RetroMediaService : MediaBrowserService() {
     }
 
     private fun updateMediaSessionAndNotification(forceNotify: Boolean) {
-        val artwork = getArtworkBitmap(currentAccentColor, currentCoverArtPath)
+        val screenOn = isScreenInteractive()
         val durationForMetadata = if (currentIsStream || currentDurationMs <= 0L) -1L else currentDurationMs
+        val pbStateCode = when {
+            currentBuffering -> PlaybackState.STATE_BUFFERING
+            currentPlaying -> PlaybackState.STATE_PLAYING
+            else -> PlaybackState.STATE_PAUSED
+        }
+
+        // Core track identity (excludes live lyric line changes!)
+        val coreTrackSig = "$currentTitle|$currentArtist|$currentAlbum|$durationForMetadata|$currentCoverArtPath|$currentAccentColor"
+        val pbSig = "$pbStateCode|$currentIsStream|$currentShuffle"
+
+        // ULTRA-LOW-POWER SCREEN-OFF GUARD:
+        // When screen is completely OFF and neither track nor play-state changed
+        // (e.g. only a lyric verse advanced in the user's pocket), skip ALL heavy
+        // MediaMetadata bitmap Binder IPC and NotificationManager.notify() calls!
+        // Screen-ON receiver will refresh lock-screen lyrics instantly upon wake.
+        if (!screenOn &&
+            !forceNotify &&
+            isInForeground &&
+            coreTrackSig == lastCoreTrackSignature &&
+            pbSig == lastPlaybackSignature
+        ) {
+            return
+        }
 
         // When synced lyrics are active, display the live lyric line directly on Lock Screen & Notification!
         val displayedArtist = if (currentLyricLine.isNotEmpty()) {
@@ -1927,46 +2050,51 @@ class RetroMediaService : MediaBrowserService() {
             currentAlbum
         }
 
-        val metadata = MediaMetadata.Builder()
-            .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, displayedArtist)
-            .putString(MediaMetadata.METADATA_KEY_ALBUM, displayedAlbum)
-            .putLong(MediaMetadata.METADATA_KEY_DURATION, durationForMetadata)
-            .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork)
-            .putBitmap(MediaMetadata.METADATA_KEY_ART, artwork)
-            .build()
-        mediaSession.setMetadata(metadata)
+        val artwork = getArtworkBitmap(currentAccentColor, currentCoverArtPath)
+        val metadataSig = "$coreTrackSig|$displayedArtist|$displayedAlbum"
 
-        val pbStateCode = when {
-            currentBuffering -> PlaybackState.STATE_BUFFERING
-            currentPlaying -> PlaybackState.STATE_PLAYING
-            else -> PlaybackState.STATE_PAUSED
+        // Avoid re-serializing the 262 KB artwork Bitmap over Binder when metadata did not change!
+        if (forceNotify || metadataSig != lastMetadataSignature) {
+            val metadata = MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, displayedArtist)
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, displayedAlbum)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, durationForMetadata)
+                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork)
+                .putBitmap(MediaMetadata.METADATA_KEY_ART, artwork)
+                .build()
+            mediaSession.setMetadata(metadata)
+            lastMetadataSignature = metadataSig
+            lastCoreTrackSignature = coreTrackSig
         }
 
-        val actions = PlaybackState.ACTION_PLAY or
-            PlaybackState.ACTION_PAUSE or
-            PlaybackState.ACTION_PLAY_PAUSE or
-            PlaybackState.ACTION_STOP or
-            PlaybackState.ACTION_SKIP_TO_PREVIOUS or
-            PlaybackState.ACTION_SKIP_TO_NEXT or
-            (if (!currentIsStream) PlaybackState.ACTION_SEEK_TO else 0L)
+        if (forceNotify || pbSig != lastPlaybackSignature) {
+            val actions = PlaybackState.ACTION_PLAY or
+                PlaybackState.ACTION_PAUSE or
+                PlaybackState.ACTION_PLAY_PAUSE or
+                PlaybackState.ACTION_STOP or
+                PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+                PlaybackState.ACTION_SKIP_TO_NEXT or
+                (if (!currentIsStream) PlaybackState.ACTION_SEEK_TO else 0L)
 
-        val shuffleCustomAction = PlaybackState.CustomAction.Builder(
-            CUSTOM_ACTION_TOGGLE_SHUFFLE,
-            if (currentShuffle) "Aleatorio: ON" else "Aleatorio: OFF",
-            if (currentShuffle) R.drawable.ic_media_shuffle_on else R.drawable.ic_media_shuffle_off
-        ).build()
+            val shuffleCustomAction = PlaybackState.CustomAction.Builder(
+                CUSTOM_ACTION_TOGGLE_SHUFFLE,
+                if (currentShuffle) "Aleatorio: ON" else "Aleatorio: OFF",
+                if (currentShuffle) R.drawable.ic_media_shuffle_on else R.drawable.ic_media_shuffle_off
+            ).build()
 
-        val playbackState = PlaybackState.Builder()
-            .setActions(actions)
-            .addCustomAction(shuffleCustomAction)
-            .setState(
-                pbStateCode,
-                currentPositionMs,
-                if (currentPlaying) 1.0f else 0.0f
-            )
-            .build()
-        mediaSession.setPlaybackState(playbackState)
+            val playbackState = PlaybackState.Builder()
+                .setActions(actions)
+                .addCustomAction(shuffleCustomAction)
+                .setState(
+                    pbStateCode,
+                    currentPositionMs,
+                    if (currentPlaying) 1.0f else 0.0f
+                )
+                .build()
+            mediaSession.setPlaybackState(playbackState)
+            lastPlaybackSignature = pbSig
+        }
         mediaSession.isActive = true
 
         // Power optimization: avoid calling startForeground() repeatedly when already foreground
@@ -2023,6 +2151,10 @@ class RetroMediaService : MediaBrowserService() {
         isInForeground = false
         RetroMediaBridge.isServiceInForeground = false
         lastNotificationSignature = ""
+        lastMetadataSignature = ""
+        lastCoreTrackSignature = ""
+        lastPlaybackSignature = ""
+        updateWakeLocks(active = false, isStream = false)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -2309,7 +2441,11 @@ class RetroMediaService : MediaBrowserService() {
         try {
             unregisterReceiver(becomingNoisyReceiver)
         } catch (_: Exception) {}
+        try {
+            unregisterReceiver(screenOnReceiver)
+        } catch (_: Exception) {}
         releaseFallbackPlayer()
+        updateWakeLocks(active = false, isStream = false)
         RetroAudioFocusManager.abandonFocus()
         RetroMediaBridge.isServiceInForeground = false
         if (RetroMediaBridge.activeService === this) {
@@ -2328,6 +2464,7 @@ MAIN_ACTIVITY_KT = """package com.fleond.retrotape
 import android.Manifest
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.audiofx.Visualizer
@@ -2336,6 +2473,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -2499,6 +2637,40 @@ class MainActivity : FlutterActivity() {
                         result.success(false)
                     }
                 }
+                "isIgnoringBatteryOptimizations" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                        result.success(pm?.isIgnoringBatteryOptimizations(packageName) ?: true)
+                    } else {
+                        result.success(true)
+                    }
+                }
+                "requestIgnoreBatteryOptimizations" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                        if (pm?.isIgnoringBatteryOptimizations(packageName) == true) {
+                            result.success(true)
+                        } else {
+                            try {
+                                val intent = Intent(
+                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                    Uri.parse("package:$packageName")
+                                )
+                                startActivity(intent)
+                                result.success(true)
+                            } catch (_: Exception) {
+                                try {
+                                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                    result.success(true)
+                                } catch (_: Exception) {
+                                    result.success(false)
+                                }
+                            }
+                        }
+                    } else {
+                        result.success(true)
+                    }
+                }
                 "syncCatalog" -> {
                     @Suppress("UNCHECKED_CAST")
                     val localsRaw = call.argument<List<Map<String, Any?>>>("localTracks") ?: emptyList()
@@ -2619,6 +2791,12 @@ class MainActivity : FlutterActivity() {
             audioVisualizer?.release()
         } catch (_: Exception) {}
         audioVisualizer = null
+    }
+
+    override fun onPause() {
+        // Immediately stop native audio Visualizer when backgrounded or screen locks
+        stopNativeVisualizer()
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -2796,7 +2974,9 @@ def configure_android() -> None:
 
         permissions = [
             '    <uses-permission android:name="android.permission.INTERNET" />',
+            '    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />',
             '    <uses-permission android:name="android.permission.WAKE_LOCK" />',
+            '    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />',
             '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
             '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />',
             '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
@@ -2878,7 +3058,7 @@ def configure_android() -> None:
     (raw_dir / "keep.xml").write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n'
         '<resources xmlns:tools="http://schemas.android.com/tools"\n'
-        '    tools:keep="@drawable/ic_stat_cassette,@drawable/ic_media_prev,@drawable/ic_media_play,@drawable/ic_media_pause,@drawable/ic_media_next,@drawable/ic_media_stop,@drawable/widget_btn_bg,@layout/widget_retro_cassette,@xml/retro_cassette_widget_info,@xml/automotive_app_desc" />\n',
+        '    tools:keep="@drawable/ic_stat_cassette,@drawable/ic_media_prev,@drawable/ic_media_play,@drawable/ic_media_pause,@drawable/ic_media_next,@drawable/ic_media_stop,@drawable/ic_media_shuffle_on,@drawable/ic_media_shuffle_off,@drawable/widget_btn_bg,@layout/widget_retro_cassette,@xml/retro_cassette_widget_info,@xml/automotive_app_desc" />\n',
         encoding="utf-8",
     )
 

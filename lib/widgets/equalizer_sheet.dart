@@ -513,6 +513,90 @@ class EqualizerSheet extends StatelessWidget {
                       ),
                     ],
                   ),
+
+                  if (controller.supportsHomeScreenWidget) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                        color: controller.ignoringBatteryOptimizations
+                            ? c.secondaryAccent.withValues(alpha: 0.12)
+                            : c.accent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: controller.ignoringBatteryOptimizations
+                              ? c.secondaryAccent.withValues(alpha: 0.55)
+                              : c.accent.withValues(alpha: 0.65),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            controller.ignoringBatteryOptimizations
+                                ? Icons.battery_charging_full_rounded
+                                : Icons.battery_alert_rounded,
+                            color: controller.ignoringBatteryOptimizations
+                                ? c.secondaryAccent
+                                : c.accent,
+                            size: 22,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  controller.ignoringBatteryOptimizations
+                                      ? 'Segundo plano protegido (Sin restricciones)'
+                                      : 'Android puede cerrar la app en 2º plano',
+                                  style: TextStyle(
+                                    color: c.textPrimary,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  controller.ignoringBatteryOptimizations
+                                      ? 'Motor solo-audio + modo pantalla apagada activos.'
+                                      : 'Activa "Sin restricciones" para evitar que Android corte la música.',
+                                  style: TextStyle(
+                                    color: c.textSecondary,
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (!controller.ignoringBatteryOptimizations) ...[
+                            const SizedBox(width: 8),
+                            FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: c.accent,
+                                foregroundColor: c.isDark
+                                    ? const Color(0xFF141519)
+                                    : Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              onPressed:
+                                  controller.requestDisableBatteryOptimization,
+                              child: const Text(
+                                'Permitir',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

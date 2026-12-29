@@ -536,6 +536,17 @@ class _DeckScreenState extends State<DeckScreen> {
               ctrl.isSleepTimerActive,
           onTap: _openEqualizerSheet,
         ),
+        if (ctrl.supportsHomeScreenWidget &&
+            !ctrl.ignoringBatteryOptimizations) ...[
+          const SizedBox(width: 6),
+          _CircularDeckBtn(
+            icon: Icons.battery_alert_rounded,
+            tooltip: 'Permitir reproducción en 2º plano sin restricciones de batería',
+            colors: colors,
+            active: true,
+            onTap: ctrl.requestDisableBatteryOptimization,
+          ),
+        ],
         const SizedBox(width: 6),
         // Calibrated Volume Slider (Image 1 top bar)
         Expanded(

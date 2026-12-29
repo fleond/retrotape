@@ -78,8 +78,10 @@ class AudioController extends ChangeNotifier {
   String _liveIcyTitle = '';
 
   DateTime _lastMediaSync = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastBgPositionCheck = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastUiPositionNotify = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastPositionSaved = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _ignoringBatteryOptimizations = true;
   Duration _pendingResumePosition = Duration.zero;
   Duration? _pendingSeekAfterOpen;
   String _lastSentLyricLine = '';
@@ -335,8 +337,26 @@ class AudioController extends ChangeNotifier {
       _persistCurrentPositionNow();
     } else {
       _lastUiPositionNotify = DateTime.now();
+      unawaited(refreshBatteryOptimizationStatus());
       notifyListeners();
     }
+  }
+
+  Future<void> refreshBatteryOptimizationStatus() async {
+    if (!_mediaBridge.isAndroidSupported) return;
+    final ignoring = await _mediaBridge.isIgnoringBatteryOptimizations();
+    if (!_disposed && ignoring != _ignoringBatteryOptimizations) {
+      _ignoringBatteryOptimizations = ignoring;
+      notifyListeners();
+    }
+  }
+
+  Future<void> requestDisableBatteryOptimization() async {
+    await _sfx.play(MechanicalSound.buttonClick);
+    if (!_mediaBridge.isAndroidSupported) return;
+    await _mediaBridge.requestIgnoreBatteryOptimizations();
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    await refreshBatteryOptimizationStatus();
   }
 
   void _persistCurrentPositionNow() {
@@ -373,6 +393,7 @@ class AudioController extends ChangeNotifier {
   bool get isDarkMode => _isDarkMode;
   bool get lockScreenLyrics => _lockScreenLyrics;
   bool get supportsHomeScreenWidget => _mediaBridge.isAndroidSupported;
+  bool get ignoringBatteryOptimizations => _ignoringBatteryOptimizations;
   EqualizerSettings get equalizer => _equalizer;
   bool get gaplessEnabled => _gaplessEnabled;
   int get crossfadeSeconds => _crossfadeSeconds;
@@ -481,8 +502,31 @@ class AudioController extends ChangeNotifier {
 
   void _initPlayer() {
     try {
-      final player = Player();
+      // Ultra-low-power audio-only configuration: 4 MB buffer (instead of 32 MB
+      // video default) & disabled video/cover-art decode threads in libmpv!
+      final player = Player(
+        configuration: const PlayerConfiguration(
+          bufferSize: 4 * 1024 * 1024,
+          title: 'RetroTape',
+          osc: false,
+        ),
+      );
       _player = player;
+
+      final nativeInit = player.platform;
+      if (nativeInit is NativePlayer) {
+        unawaited(() async {
+          try {
+            await nativeInit.setProperty('vid', 'no');
+            await nativeInit.setProperty('audio-display', 'no');
+            await nativeInit.setProperty('vo', 'null');
+            await nativeInit.setProperty('demuxer-max-bytes', '4MiB');
+            await nativeInit.setProperty('demuxer-max-back-bytes', '1MiB');
+            await nativeInit.setProperty('ad-lavc-threads', '1');
+          } catch (_) {}
+        }());
+      }
+      unawaited(refreshBatteryOptimizationStatus());
 
       _subs.add(player.stream.playing.listen((playing) {
         _isPlaying = playing;
@@ -537,17 +581,29 @@ class AudioController extends ChangeNotifier {
       _subs.add(player.stream.position.listen((pos) {
         if (_isContinuousScrubbing) return;
         _position = pos;
-        final activeLine = _currentActiveLyricLine();
-        final lyricChanged = activeLine != _lastSentLyricLine;
         final now = DateTime.now();
 
-        // Smooth Crossfade fade-out approaching end of local track
-        if (_isPlaying &&
+        // Check whether we are inside the active crossfade tail window
+        final isInCrossfadeTail = _isPlaying &&
             _crossfadeSeconds > 0 &&
             !(_currentItem?.isStream ?? true) &&
             !_repeatOne &&
             !_stopAfterCurrentTrack &&
-            _duration.inSeconds > _crossfadeSeconds + 4) {
+            _duration.inSeconds > _crossfadeSeconds + 4 &&
+            (_duration - pos).inMilliseconds <= (_crossfadeSeconds + 2) * 1000;
+
+        // MASSIVE BATTERY SAVINGS: when app is backgrounded / screen is off,
+        // ignore high-frequency (~30-60 Hz) libmpv position callbacks and sample
+        // at most once per second (1 Hz) unless actively crossfading!
+        if (!_isAppInForeground &&
+            !isInCrossfadeTail &&
+            now.difference(_lastBgPositionCheck).inMilliseconds < 1000) {
+          return;
+        }
+        _lastBgPositionCheck = now;
+
+        // Smooth Crossfade fade-out approaching end of local track
+        if (isInCrossfadeTail) {
           final remMs = (_duration - pos).inMilliseconds;
           final fadeWindowMs = _crossfadeSeconds * 1000;
           if (remMs > 0 && remMs <= fadeWindowMs) {
@@ -567,23 +623,27 @@ class AudioController extends ChangeNotifier {
           }
         }
 
-        // Only push native IPC when live lyric changes or on a slow 15s progress
-        // cadence (MediaSession extrapolates seekbar position natively; widget
-        // animates via ViewFlipper with zero IPC).
+        final activeLine = _currentActiveLyricLine();
+        final lyricChanged = activeLine != _lastSentLyricLine;
+
+        // Push native IPC ONLY when a live lyric actually changed (throttled to
+        // >= 3s in background; Android native service also skips all bitmap/widget
+        // work when screen is off!). MediaSession natively extrapolates seekbar
+        // progress without needing periodic position pings.
         if (_isPlaying &&
-            (lyricChanged ||
-                (!(_currentItem?.isStream ?? true) &&
-                    now.difference(_lastMediaSync).inSeconds >= 15))) {
+            lyricChanged &&
+            (_isAppInForeground ||
+                now.difference(_lastMediaSync).inMilliseconds >= 3000)) {
           _lastSentLyricLine = activeLine;
           _lastMediaSync = now;
           _syncNativeMedia();
         }
 
-        // Persist playback position every 5 seconds for local files so closing
-        // the app resumes the exact song & timestamp.
+        // Persist playback position every 30s while playing (plus immediately on
+        // pause, stop, track change, and app background) to cut background flash I/O 83%.
         if (_isPlaying &&
             !(_currentItem?.isStream ?? true) &&
-            now.difference(_lastPositionSaved).inSeconds >= 5) {
+            now.difference(_lastPositionSaved).inSeconds >= 30) {
           _lastPositionSaved = now;
           _storage.saveLastPositionMs(pos.inMilliseconds);
         }
