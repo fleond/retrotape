@@ -689,4 +689,36 @@ void main() {
     await tester.pump();
     expect(find.byType(Image), findsOneWidget);
   });
+
+  test('playShuffledLibrary enables shuffle and starts a local track for Android Auto',
+      () async {
+    final storage = StorageService();
+    const tracks = [
+      AudioItem(
+        id: 'sh_1',
+        title: 'Track 1',
+        subtitle: 'Band 1',
+        uri: '/music/1.mp3',
+        isStream: false,
+      ),
+      AudioItem(
+        id: 'sh_2',
+        title: 'Track 2',
+        subtitle: 'Band 2',
+        uri: '/music/2.mp3',
+        isStream: false,
+      ),
+    ];
+    await storage.saveLocalTracks(tracks);
+
+    final ctrl = AudioController(storage: storage, enableAudioEngine: false);
+    addTearDown(ctrl.dispose);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect(ctrl.shuffle, isFalse);
+    await ctrl.playShuffledLibrary(playSfx: false);
+    expect(ctrl.shuffle, isTrue);
+    expect(ctrl.currentItem, isNotNull);
+    expect(['sh_1', 'sh_2'], contains(ctrl.currentItem!.id));
+  });
 }

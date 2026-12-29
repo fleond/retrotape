@@ -108,6 +108,7 @@ jobs:
             echo "=== Verifying native RetroMediaService, Cassette Widget & icons inside arm64-v8a APK ==="
             "$AAPT2" dump resources dist/RetroTape-android-arm64-v8a.apk | grep -q "drawable/ic_stat_cassette"
             "$AAPT2" dump resources dist/RetroTape-android-arm64-v8a.apk | grep -q "drawable/ic_media_play"
+            "$AAPT2" dump resources dist/RetroTape-android-arm64-v8a.apk | grep -q "drawable/ic_media_shuffle_on"
             "$AAPT2" dump resources dist/RetroTape-android-arm64-v8a.apk | grep -q "layout/widget_retro_cassette"
             "$AAPT2" dump resources dist/RetroTape-android-arm64-v8a.apk | grep -q "xml/retro_cassette_widget_info"
             echo "OK: notification icons & Retro Cassette home widget resources are present inside release APK!"
@@ -227,16 +228,14 @@ jobs:
           - **Windows x64 (portátil):** `RetroTape-windows-x64.zip` *(descomprimir y ejecutar `retrotape.exe`)*
           - **Linux x64 (portátil):** `RetroTape-linux-x64.tar.gz` *(requiere `libmpv` instalado)*
 
-          ### Novedades en esta versión (`v2.4.0`)
-          - **Cassettes fotorrealistas de estudio (texturas fotográficas reales en los 16 skins):**
-            - Se reemplazaron los trazos vectoriales planos por **fotografías macro de estudio reales** (plástico ABS granulado real, biseles 3D, lámina metálica dorada/plateada, papel vintage con fibra real, 5 tornillos Phillips metálicos, puente trapezoidal y carcasa transparente en acrílico cristal).
-            - **Arquitectura fotorrealista en 3 capas aceleradas por GPU:**
-              1. **Fondo (30 FPS):** carretes físicos 3D de 6 dientes y bobinas de cinta magnética que se llenan/vacían con física real de área conservada detrás de las aberturas recortadas.
-              2. **Centro (textura estática):** fotografía macro de estudio con recortes alfa exactos en los carretes y la ventana central.
-              3. **Frente:** reflejos de acrílico, escala `100 · 50 · 0` y **título + artista escritos a mano alzada** con tinta de bolígrafo (`Kalam`) directamente sobre los renglones blancos `INDEX` del papel fotografiado.
-          - **Corrección de persistencia de skin al cambiar de canción:**
-            - Al elegir tu skin favorita en la pestaña **SKINS**, ahora se mantiene fija permanentemente al pasar a la siguiente/anterior canción o cambiar de emisora (ya no vuelve a la skin por defecto de cada pista).
-          - **Incluye todo lo construido hasta `v2.3.0` (Teclas grandes `⏮ PREV` / `⏭ NEXT` + mantener para REW/FF, interfaz de escritorio sin scroll, auto-centrado exacto en Karaoke/Letras, traducción al español con caché offline, Gapless/Crossfade, Mixtapes Lado A/B, Radio 2.0, EQ 10 bandas, Android Auto y firma oficial `CN=RetroTape`).**
+          ### Novedades en esta versión (`v2.4.1`)
+          - **Reproducción aleatoria (Shuffle) completa en Android Auto:**
+            - Nuevo botón **Aleatorio (`🔀`)** directamente en la pantalla "En reproducción" de Android Auto (cambia visualmente entre `Aleatorio: ON` en ámbar y `Aleatorio: OFF` al tocarlo desde la pantalla del vehículo).
+            - Nuevas opciones de 1 toque en el menú de Android Auto: **«Reproducir todo aleatorio»** (en la raíz y en *Biblioteca Local*) y **«Mezclar favoritos»** (en *Favoritos*).
+            - Funciona tanto con la app abierta como en arranque en frío de Android Auto (con el teléfono bloqueado), sincronizando y guardando el estado aleatorio en la misma preferencia de RetroTape.
+          - **Calibración sub-píxel exacta de los engranajes giratorios en los 16 cassettes:**
+            - Se midieron matemáticamente los centros y radios reales de los orificios de carrete en todas las fotografías macro y se re-cortaron los 16 PNGs + coordenadas `CassettePhotoSpec` para que ambos engranajes 3D encajen con precisión exacta (`0 px` de desfase) tanto en Windows/Linux como en Android.
+          - **Incluye todo lo construido hasta `v2.4.0` (16 cassettes fotorrealistas con escritura a mano `Kalam`, persistencia real de skin al cambiar de pista, teclas `⏮ PREV`/`⏭ NEXT` + mantener para REW/FF, escritorio sin scroll, Karaoke auto-centrado, traducción al español con caché offline, Gapless/Crossfade, EQ 10 bandas, Mixtapes Lado A/B, Radio 2.0 y firma oficial `CN=RetroTape`).**
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then

@@ -161,6 +161,7 @@ class AudioController extends ChangeNotifier {
     _mediaBridge.onNext = nextTrack;
     _mediaBridge.onPrev = previousTrack;
     _mediaBridge.onSeek = seek;
+    _mediaBridge.onToggleShuffle = toggleShuffle;
     _mediaBridge.onDuck = () => _setDucked(true);
     _mediaBridge.onUnduck = () => _setDucked(false);
     _mediaBridge.onAudioLevel = (left, right) {
@@ -169,6 +170,14 @@ class AudioController extends ChangeNotifier {
       }
     };
     _mediaBridge.onPlayMediaId = (mediaId) async {
+      if (mediaId == '__retrotape_shuffle_all__') {
+        await playShuffledLibrary(playSfx: false);
+        return;
+      }
+      if (mediaId == '__retrotape_shuffle_favorites__') {
+        await playShuffledFavorites(playSfx: false);
+        return;
+      }
       final all = [..._localTracks, ..._radioStations];
       for (final item in all) {
         if (item.id == mediaId) {
@@ -296,6 +305,7 @@ class AudioController extends ChangeNotifier {
       labelBgColorArgb: _currentSkin.labelBackground.toARGB32(),
       labelTextColorArgb: _currentSkin.labelText.toARGB32(),
       skinName: _currentSkin.name,
+      shuffleEnabled: _shuffle,
       lyricLine: activeLine.isNotEmpty
           ? activeLine
           : (item.isStream && _liveIcyTitle.isNotEmpty ? _liveIcyTitle : ''),
@@ -1988,7 +1998,34 @@ class AudioController extends ChangeNotifier {
     await _sfx.play(MechanicalSound.buttonClick);
     _shuffle = !_shuffle;
     await _storage.saveShuffle(_shuffle);
+    if (_isPlaying || _transportMode == TapeTransportMode.paused) {
+      await _syncNativeMedia();
+    }
     notifyListeners();
+  }
+
+  /// Enables shuffle mode and immediately starts playing a random local track
+  /// (used by Android Auto "Reproducir todo aleatorio" and UI shortcuts).
+  Future<void> playShuffledLibrary({bool playSfx = true}) async {
+    if (_localTracks.isEmpty) return;
+    _activeMixtapeId = null;
+    _playingFavoritesOnly = false;
+    _shuffle = true;
+    await _storage.saveShuffle(true);
+    final pick = _localTracks[_rng.nextInt(_localTracks.length)];
+    await playItem(pick, playSfx: playSfx);
+  }
+
+  /// Enables shuffle mode and immediately starts playing a random favorite track.
+  Future<void> playShuffledFavorites({bool playSfx = true}) async {
+    final favs = favoriteTracks;
+    if (favs.isEmpty) return;
+    _activeMixtapeId = null;
+    _playingFavoritesOnly = true;
+    _shuffle = true;
+    await _storage.saveShuffle(true);
+    final pick = favs[_rng.nextInt(favs.length)];
+    await playItem(pick, playSfx: playSfx);
   }
 
   Future<void> toggleRepeatOne() async {

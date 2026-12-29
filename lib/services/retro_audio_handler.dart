@@ -21,6 +21,7 @@ class NativeMediaBridge {
   Future<void> Function()? onPrev;
   Future<void> Function(Duration)? onSeek;
   Future<void> Function(String mediaId)? onPlayMediaId;
+  Future<void> Function()? onToggleShuffle;
   Future<void> Function()? onDuck;
   Future<void> Function()? onUnduck;
   void Function(double left, double right)? onAudioLevel;
@@ -77,6 +78,9 @@ class NativeMediaBridge {
           await onPlayMediaId?.call(mediaId);
         }
         break;
+      case 'toggleShuffle':
+        await onToggleShuffle?.call();
+        break;
       case 'duck':
         await onDuck?.call();
         break;
@@ -103,6 +107,7 @@ class NativeMediaBridge {
     required int labelBgColorArgb,
     required int labelTextColorArgb,
     required String skinName,
+    bool shuffleEnabled = false,
     String lyricLine = '',
     String? titleOverride,
     String? artistOverride,
@@ -138,6 +143,7 @@ class NativeMediaBridge {
         'labelBgColor': labelBgColorArgb,
         'labelTextColor': labelTextColorArgb,
         'skinName': skinName,
+        'shuffleEnabled': shuffleEnabled,
       });
       return null;
     } catch (e) {

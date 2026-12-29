@@ -139,6 +139,25 @@ DRAWABLE_VECTORS = {
     <path android:fillColor="#FFFFFFFF" android:pathData="M6,6h12v12H6V6z" />
 </vector>
 """,
+    "ic_media_shuffle_on.xml": """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#FFF5B942" android:pathData="M10.59,9.17L5.41,4 4,5.41l5.17,5.17 1.42,-1.41zM14.5,4l2.04,2.04L4,18.59 5.41,20 17.96,7.46 20,9.5V4h-5.5zm0.33,9.41l-1.41,1.41 3.13,3.13L14.5,20H20v-5.5l-2.04,2.04 -3.13,-3.13z" />
+    <path android:fillColor="#FFF5B942" android:pathData="M12,21.5m-1.5,0a1.5,1.5 0,1 1,3 0a1.5,1.5 0,1 1,-3 0" />
+</vector>
+""",
+    "ic_media_shuffle_off.xml": """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#B3FFFFFF" android:pathData="M10.59,9.17L5.41,4 4,5.41l5.17,5.17 1.42,-1.41zM14.5,4l2.04,2.04L4,18.59 5.41,20 17.96,7.46 20,9.5V4h-5.5zm0.33,9.41l-1.41,1.41 3.13,3.13L14.5,20H20v-5.5l-2.04,2.04 -3.13,-3.13z" />
+</vector>
+""",
     "widget_btn_bg.xml": """<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
@@ -1250,6 +1269,23 @@ object RetroMediaBridge {
         }
     }
 
+    fun loadShuffleEnabled(context: Context): Boolean {
+        return try {
+            context.getSharedPreferences(FLUTTER_PREFS, Context.MODE_PRIVATE)
+                .getBoolean("flutter.retrotape_shuffle_v1", false)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun saveShuffleEnabled(context: Context, enabled: Boolean) {
+        try {
+            context.getSharedPreferences(FLUTTER_PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean("flutter.retrotape_shuffle_v1", enabled)
+                .apply()
+        } catch (_: Exception) {}
+    }
+
     private fun parseAudioJson(raw: String?, defaultIsStream: Boolean): List<NativeTrackEntry> {
         if (raw.isNullOrBlank()) return emptyList()
         return try {
@@ -1318,6 +1354,11 @@ class RetroMediaService : MediaBrowserService() {
         const val EXTRA_LABEL_BG_COLOR = "labelBgColor"
         const val EXTRA_LABEL_TEXT_COLOR = "labelTextColor"
         const val EXTRA_SKIN_NAME = "skinName"
+        const val EXTRA_SHUFFLE = "shuffleEnabled"
+
+        const val CUSTOM_ACTION_TOGGLE_SHUFFLE = "com.fleond.retrotape.CUSTOM_TOGGLE_SHUFFLE"
+        const val MEDIA_ID_SHUFFLE_ALL = "__retrotape_shuffle_all__"
+        const val MEDIA_ID_SHUFFLE_FAVORITES = "__retrotape_shuffle_favorites__"
 
         private const val ROOT_ID = "retrotape_root"
         private const val FOLDER_FAVORITES = "retrotape_favorites"
@@ -1349,6 +1390,8 @@ class RetroMediaService : MediaBrowserService() {
     private var currentLabelBgColor: Int = 0xFF1E1E22.toInt()
     private var currentLabelTextColor: Int = 0xFFF6E7C1.toInt()
     private var currentSkinName: String = "Maxell XLII '86"
+    private var currentShuffle: Boolean = false
+    private val shuffleRng = java.util.Random()
 
     private var isInForeground: Boolean = false
     private var lastNotificationSignature: String = ""
@@ -1393,6 +1436,7 @@ class RetroMediaService : MediaBrowserService() {
         super.onCreate()
         RetroMediaBridge.activeService = this
         RetroMediaBridge.ensureCatalogLoaded(this)
+        currentShuffle = RetroMediaBridge.loadShuffleEnabled(this)
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         ensureNotificationChannel()
 
@@ -1466,6 +1510,18 @@ class RetroMediaService : MediaBrowserService() {
                         playFallbackByMediaId(mediaId)
                     }
                 }
+
+                override fun onCustomAction(action: String?, extras: Bundle?) {
+                    if (action == CUSTOM_ACTION_TOGGLE_SHUFFLE) {
+                        if (RetroMediaBridge.actionListener != null) {
+                            RetroMediaBridge.dispatch("toggleShuffle")
+                        } else {
+                            currentShuffle = !currentShuffle
+                            RetroMediaBridge.saveShuffleEnabled(this@RetroMediaService, currentShuffle)
+                            updateMediaSessionAndNotification(forceNotify = false)
+                        }
+                    }
+                }
             })
             isActive = true
         }
@@ -1506,6 +1562,7 @@ class RetroMediaService : MediaBrowserService() {
                 currentLabelBgColor = intent.getIntExtra(EXTRA_LABEL_BG_COLOR, currentLabelBgColor)
                 currentLabelTextColor = intent.getIntExtra(EXTRA_LABEL_TEXT_COLOR, currentLabelTextColor)
                 currentSkinName = intent.getStringExtra(EXTRA_SKIN_NAME) ?: currentSkinName
+                currentShuffle = intent.getBooleanExtra(EXTRA_SHUFFLE, currentShuffle)
 
                 if (currentPlaying || currentBuffering) {
                     RetroAudioFocusManager.ensureFocus(this)
@@ -1562,6 +1619,25 @@ class RetroMediaService : MediaBrowserService() {
 
     private fun playFallbackByMediaId(mediaId: String) {
         RetroMediaBridge.ensureCatalogLoaded(this)
+        if (mediaId == MEDIA_ID_SHUFFLE_ALL) {
+            val locals = RetroMediaBridge.localTracks
+            if (locals.isEmpty()) return
+            currentShuffle = true
+            RetroMediaBridge.saveShuffleEnabled(this, true)
+            val pick = locals[shuffleRng.nextInt(locals.size)]
+            playFallbackEntry(pick)
+            return
+        }
+        if (mediaId == MEDIA_ID_SHUFFLE_FAVORITES) {
+            val byId = (RetroMediaBridge.localTracks + RetroMediaBridge.radioStations).associateBy { it.id }
+            val favs = RetroMediaBridge.favoriteIds.mapNotNull { byId[it] }
+            if (favs.isEmpty()) return
+            currentShuffle = true
+            RetroMediaBridge.saveShuffleEnabled(this, true)
+            val pick = favs[shuffleRng.nextInt(favs.size)]
+            playFallbackEntry(pick)
+            return
+        }
         val all = RetroMediaBridge.localTracks + RetroMediaBridge.radioStations
         val entry = all.firstOrNull { it.id == mediaId } ?: return
         playFallbackEntry(entry)
@@ -1673,7 +1749,17 @@ class RetroMediaService : MediaBrowserService() {
         val list = if (isStream) RetroMediaBridge.radioStations else RetroMediaBridge.localTracks
         if (list.isEmpty()) return
         val curIdx = list.indexOfFirst { it.id == fallbackTrack?.id }
-        val nextIdx = if (curIdx < 0) 0 else ((curIdx + delta) % list.size + list.size) % list.size
+        val nextIdx = if (currentShuffle && delta > 0 && !isStream && list.size > 1) {
+            var candidate = shuffleRng.nextInt(list.size)
+            if (candidate == curIdx) {
+                candidate = (candidate + 1) % list.size
+            }
+            candidate
+        } else if (curIdx < 0) {
+            0
+        } else {
+            ((curIdx + delta) % list.size + list.size) % list.size
+        }
         playFallbackEntry(list[nextIdx])
     }
 
@@ -1865,8 +1951,15 @@ class RetroMediaService : MediaBrowserService() {
             PlaybackState.ACTION_SKIP_TO_NEXT or
             (if (!currentIsStream) PlaybackState.ACTION_SEEK_TO else 0L)
 
+        val shuffleCustomAction = PlaybackState.CustomAction.Builder(
+            CUSTOM_ACTION_TOGGLE_SHUFFLE,
+            if (currentShuffle) "Aleatorio: ON" else "Aleatorio: OFF",
+            if (currentShuffle) R.drawable.ic_media_shuffle_on else R.drawable.ic_media_shuffle_off
+        ).build()
+
         val playbackState = PlaybackState.Builder()
             .setActions(actions)
+            .addCustomAction(shuffleCustomAction)
             .setState(
                 pbStateCode,
                 currentPositionMs,
@@ -2072,6 +2165,15 @@ class RetroMediaService : MediaBrowserService() {
 
         when {
             parentId == ROOT_ID -> {
+                val localCount = RetroMediaBridge.localTracks.size
+                if (localCount > 0) {
+                    val shuffleAllDesc = MediaDescription.Builder()
+                        .setMediaId(MEDIA_ID_SHUFFLE_ALL)
+                        .setTitle("Reproducir todo aleatorio")
+                        .setSubtitle("Mezclar $localCount pista(s) de tu biblioteca")
+                        .build()
+                    items.add(MediaBrowser.MediaItem(shuffleAllDesc, MediaBrowser.MediaItem.FLAG_PLAYABLE))
+                }
                 val favCount = RetroMediaBridge.favoriteIds.size
                 if (favCount > 0) {
                     items.add(
@@ -2091,7 +2193,6 @@ class RetroMediaService : MediaBrowserService() {
                         )
                     )
                 }
-                val localCount = RetroMediaBridge.localTracks.size
                 items.add(
                     folderItem(
                         FOLDER_LIBRARY,
@@ -2120,9 +2221,16 @@ class RetroMediaService : MediaBrowserService() {
             parentId == FOLDER_FAVORITES -> {
                 val byId = (RetroMediaBridge.localTracks + RetroMediaBridge.radioStations)
                     .associateBy { it.id }
-                RetroMediaBridge.favoriteIds.forEach { fid ->
-                    byId[fid]?.let { items.add(playableItem(it)) }
+                val favTracks = RetroMediaBridge.favoriteIds.mapNotNull { byId[it] }
+                if (favTracks.size >= 2) {
+                    val shuffleFavDesc = MediaDescription.Builder()
+                        .setMediaId(MEDIA_ID_SHUFFLE_FAVORITES)
+                        .setTitle("Mezclar favoritos")
+                        .setSubtitle("Reproducción aleatoria (${favTracks.size} pistas)")
+                        .build()
+                    items.add(MediaBrowser.MediaItem(shuffleFavDesc, MediaBrowser.MediaItem.FLAG_PLAYABLE))
                 }
+                favTracks.forEach { items.add(playableItem(it)) }
             }
             parentId == FOLDER_MIXTAPES -> {
                 RetroMediaBridge.mixtapes.forEach { mix ->
@@ -2148,6 +2256,14 @@ class RetroMediaService : MediaBrowserService() {
                 }
             }
             parentId == FOLDER_LIBRARY -> {
+                if (RetroMediaBridge.localTracks.size >= 2) {
+                    val shuffleLibDesc = MediaDescription.Builder()
+                        .setMediaId(MEDIA_ID_SHUFFLE_ALL)
+                        .setTitle("Reproducir todo aleatorio")
+                        .setSubtitle("Mezclar ${RetroMediaBridge.localTracks.size} pistas")
+                        .build()
+                    items.add(MediaBrowser.MediaItem(shuffleLibDesc, MediaBrowser.MediaItem.FLAG_PLAYABLE))
+                }
                 RetroMediaBridge.localTracks.take(500).forEach { items.add(playableItem(it)) }
             }
             parentId == FOLDER_ALBUMS -> {
@@ -2318,6 +2434,7 @@ class MainActivity : FlutterActivity() {
                             putExtra(RetroMediaService.EXTRA_LABEL_BG_COLOR, (call.argument<Number>("labelBgColor")?.toInt()) ?: 0xFF1E1E22.toInt())
                             putExtra(RetroMediaService.EXTRA_LABEL_TEXT_COLOR, (call.argument<Number>("labelTextColor")?.toInt()) ?: 0xFFF6E7C1.toInt())
                             putExtra(RetroMediaService.EXTRA_SKIN_NAME, call.argument<String>("skinName") ?: "Maxell XLII '86")
+                            putExtra(RetroMediaService.EXTRA_SHUFFLE, call.argument<Boolean>("shuffleEnabled") ?: false)
                         }
                         val isPlaying = call.argument<Boolean>("isPlaying") ?: false
                         val isBuffering = call.argument<Boolean>("isBuffering") ?: false
