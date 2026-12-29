@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:retrotape/main.dart';
 import 'package:retrotape/models/audio_item.dart';
 import 'package:retrotape/models/cassette_skin.dart';
 import 'package:retrotape/models/equalizer_model.dart';
+import 'package:retrotape/models/folder_tree.dart';
 import 'package:retrotape/models/lyrics_model.dart';
 import 'package:retrotape/screens/deck_screen.dart';
 import 'package:retrotape/screens/karaoke_screen.dart';
@@ -720,5 +722,112 @@ void main() {
     expect(ctrl.shuffle, isTrue);
     expect(ctrl.currentItem, isNotNull);
     expect(['sh_1', 'sh_2'], contains(ctrl.currentItem!.id));
+  });
+
+  test('FolderTreeNode builds nested folders, accent-insensitive search & folder playback scope',
+      () async {
+    const tracks = [
+      AudioItem(
+        id: 'f1',
+        title: 'Canción del Rock',
+        subtitle: 'Banda A',
+        artist: 'Banda A',
+        folder: 'Queen',
+        uri: r'D:\GDrive\Music\Rock\Queen\01.mp3',
+        isStream: false,
+      ),
+      AudioItem(
+        id: 'f2',
+        title: 'Bohemian Rhapsody',
+        subtitle: 'Queen',
+        artist: 'Queen',
+        folder: 'Queen',
+        uri: r'D:\GDrive\Music\Rock\Queen\02.mp3',
+        isStream: false,
+      ),
+      AudioItem(
+        id: 'f3',
+        title: 'Master of Puppets',
+        subtitle: 'Metallica',
+        artist: 'Metallica',
+        folder: 'Metallica',
+        uri: r'D:\GDrive\Music\Metal\Metallica\01.mp3',
+        isStream: false,
+      ),
+    ];
+
+    expect(trackMatchesQuery(tracks[0], 'cancion rock'), isTrue);
+    expect(trackMatchesQuery(tracks[0], 'queen cancion'), isTrue);
+    expect(trackMatchesQuery(tracks[0], 'metallica'), isFalse);
+
+    final root = FolderTreeNode.build(
+      tracks: tracks,
+      rootFolders: const [r'D:\GDrive\Music'],
+    );
+    expect(root.name, 'Music');
+    expect(root.subfolders.map((s) => s.name).toList(), ['Metal', 'Rock']);
+
+    final queenNode = root.findByPath(const ['Rock', 'Queen']);
+    expect(queenNode, isNotNull);
+    expect(queenNode!.totalTrackCount, 2);
+
+    // Scoped folder playback keeps nextTrack inside Queen folder only
+    final storage = StorageService();
+    await storage.saveLocalTracks(tracks);
+    final ctrl = AudioController(storage: storage, enableAudioEngine: false);
+    addTearDown(ctrl.dispose);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    await ctrl.playFolderTracks(
+      folderLabel: 'Queen',
+      tracks: queenNode.allTracksRecursive,
+      playSfx: false,
+    );
+    expect(ctrl.activeFolderLabel, 'Queen');
+    expect(ctrl.currentItem?.id, 'f1');
+    await ctrl.nextTrack();
+    expect(ctrl.currentItem?.id, 'f2');
+    await ctrl.nextTrack();
+    expect(ctrl.currentItem?.id, 'f1'); // Wraps inside Queen folder, never jumps to Metallica!
+  });
+
+  testWidgets('Space key does not trigger play/pause while typing in library search box',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final storage = StorageService();
+    const tracks = [
+      AudioItem(
+        id: 'sp_1',
+        title: 'Whole Lotta Love',
+        subtitle: 'Tina Turner',
+        uri: '/music/01.mp3',
+        isStream: false,
+      ),
+    ];
+    await tester.runAsync(() => storage.saveLocalTracks(tracks));
+    final ctrl = AudioController(storage: storage, enableAudioEngine: false);
+    addTearDown(ctrl.dispose);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+
+    await tester.pumpWidget(MaterialApp(home: DeckScreen(controller: ctrl)));
+    await tester.pump(const Duration(milliseconds: 120));
+
+    expect(ctrl.isPlaying, isFalse);
+    final searchField = find.byType(TextField).first;
+    await tester.tap(searchField);
+    await tester.pump();
+
+    // Pressing Space while focused inside TextField must NOT start playback!
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(ctrl.isPlaying, isFalse);
   });
 }

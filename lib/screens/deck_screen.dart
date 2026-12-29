@@ -119,8 +119,9 @@ class _DeckScreenState extends State<DeckScreen> {
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.space ||
-        key == LogicalKeyboardKey.mediaPlayPause) {
+
+    // Hardware media keys work globally even while typing in a search box
+    if (key == LogicalKeyboardKey.mediaPlayPause) {
       widget.controller.togglePlayPause();
       return KeyEventResult.handled;
     } else if (key == LogicalKeyboardKey.mediaStop) {
@@ -131,6 +132,22 @@ class _DeckScreenState extends State<DeckScreen> {
       return KeyEventResult.handled;
     } else if (key == LogicalKeyboardKey.mediaTrackPrevious) {
       widget.controller.previousTrack();
+      return KeyEventResult.handled;
+    }
+
+    // Never hijack Space or Arrow keys when the user is typing in ANY TextField
+    // (library search, mixtape search, lyrics search, or dialogs)!
+    final primaryFocus = FocusManager.instance.primaryFocus;
+    final focusCtx = primaryFocus?.context;
+    final isTyping = focusCtx != null &&
+        (focusCtx.widget is EditableText ||
+            focusCtx.findAncestorWidgetOfExactType<EditableText>() != null);
+    if (isTyping) {
+      return KeyEventResult.ignored;
+    }
+
+    if (key == LogicalKeyboardKey.space) {
+      widget.controller.togglePlayPause();
       return KeyEventResult.handled;
     } else if (key == LogicalKeyboardKey.arrowRight) {
       widget.controller.fastForwardBurst();
@@ -713,9 +730,11 @@ class _DeckScreenState extends State<DeckScreen> {
               Text(
                 ctrl.activeMixtape != null
                     ? 'MIXTAPE: ${ctrl.activeMixtape!.name} · ${ctrl.isSideB ? "LADO B" : "LADO A"}'
-                    : (isStream
-                        ? 'FM · ${item!.genre.toUpperCase()} · ${ctrl.currentSkin.name}'
-                        : '${ctrl.currentSkin.name} · ${ctrl.localTracks.length} pistas${ctrl.upNextQueue.isNotEmpty ? " · Cola ${ctrl.upNextQueue.length}" : ""}'),
+                    : (ctrl.activeFolderLabel != null
+                        ? 'CARPETA: ${ctrl.activeFolderLabel} · ${ctrl.activeFolderTrackCount} pistas'
+                        : (isStream
+                            ? 'FM · ${item!.genre.toUpperCase()} · ${ctrl.currentSkin.name}'
+                            : '${ctrl.currentSkin.name} · ${ctrl.localTracks.length} pistas${ctrl.upNextQueue.isNotEmpty ? " · Cola ${ctrl.upNextQueue.length}" : ""}')),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import '../models/cassette_skin.dart';
+import '../models/folder_tree.dart';
 import '../models/mixtape_model.dart';
 import '../services/audio_controller.dart';
 import '../theme/retro_theme.dart';
 import 'cassette_painter.dart';
+import 'cassette_photo_layers.dart';
 
 /// Modular tab housing Mixtapes (real Side A / Side B cassettes), Favorites,
 /// and the Up-Next playback queue with drag-to-reorder.
@@ -19,18 +21,39 @@ class MixtapesTab extends StatelessWidget {
 
   Future<void> _openCreateMixtapeDialog(BuildContext context) async {
     final nameCtrl = TextEditingController();
+    final trackSearchCtrl = TextEditingController();
     String selectedSkinId = controller.currentSkin.id;
     final selectedSideA = <String>{};
     final selectedSideB = <String>{};
     bool editingSideB = false;
+    String trackQuery = '';
+    String filterMode = 'Todas'; // 'Todas' | 'Seleccionadas' | 'Favoritos' | <album/folder>
 
     final c = RetroThemeColors.of(controller.isDarkMode);
     final tracks = controller.localTracks;
+    final albums = controller.discoveredAlbums;
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) {
+          final currentSet = editingSideB ? selectedSideB : selectedSideA;
+          final filteredTracks = tracks.where((t) {
+            if (filterMode == 'Seleccionadas' && !currentSet.contains(t.id)) {
+              return false;
+            } else if (filterMode == 'Favoritos' &&
+                !controller.isFavorite(t.id)) {
+              return false;
+            } else if (filterMode != 'Todas' &&
+                filterMode != 'Seleccionadas' &&
+                filterMode != 'Favoritos' &&
+                t.displayAlbum != filterMode &&
+                t.folder != filterMode) {
+              return false;
+            }
+            return trackMatchesQuery(t, trackQuery);
+          }).toList();
+
           return AlertDialog(
             backgroundColor: c.surfaceCard,
             shape: RoundedRectangleBorder(
@@ -54,8 +77,8 @@ class MixtapesTab extends StatelessWidget {
               ],
             ),
             content: SizedBox(
-              width: 420,
-              height: 410,
+              width: 440,
+              height: 480,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -75,7 +98,7 @@ class MixtapesTab extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   Text(
                     'Skin del cassette',
                     style: TextStyle(
@@ -113,7 +136,7 @@ class MixtapesTab extends StatelessWidget {
                       },
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   // Side A / Side B switcher
                   Row(
                     children: [
@@ -136,7 +159,146 @@ class MixtapesTab extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  if (tracks.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    // Search bar inside Mixtape creator
+                    TextField(
+                      controller: trackSearchCtrl,
+                      style: TextStyle(color: c.textPrimary, fontSize: 12.5),
+                      onChanged: (v) => setState(() => trackQuery = v),
+                      decoration: InputDecoration(
+                        hintText:
+                            'Buscar entre ${tracks.length} pistas (título, artista, carpeta)...',
+                        hintStyle: TextStyle(color: c.textMuted, fontSize: 11.5),
+                        prefixIcon: Icon(
+                          Icons.search_rounded,
+                          size: 17,
+                          color: c.textMuted,
+                        ),
+                        suffixIcon: trackQuery.isNotEmpty
+                            ? IconButton(
+                                tooltip: 'Limpiar búsqueda',
+                                icon: const Icon(Icons.clear_rounded, size: 16),
+                                onPressed: () {
+                                  trackSearchCtrl.clear();
+                                  setState(() => trackQuery = '');
+                                },
+                              )
+                            : null,
+                        isDense: true,
+                        filled: true,
+                        fillColor: c.surfaceInput,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(color: c.surfaceBorder),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    // Filter chips: Todas / Seleccionadas / Favoritos / Carpetas
+                    SizedBox(
+                      height: 30,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        children: [
+                          for (final preset in [
+                            ('Todas', 'Todas'),
+                            ('Seleccionadas', 'Elegidas (${currentSet.length})'),
+                            ('Favoritos', 'Favoritos ♥'),
+                          ]) ...[
+                            ChoiceChip(
+                              label: Text(
+                                preset.$2,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: filterMode == preset.$1
+                                      ? (c.isDark
+                                          ? const Color(0xFF141519)
+                                          : Colors.white)
+                                      : c.textSecondary,
+                                ),
+                              ),
+                              selected: filterMode == preset.$1,
+                              selectedColor: c.accent,
+                              backgroundColor: c.surfaceInput,
+                              onSelected: (_) =>
+                                  setState(() => filterMode = preset.$1),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          for (final album in albums.take(25)) ...[
+                            ChoiceChip(
+                              label: Text(
+                                album,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: filterMode == album
+                                      ? (c.isDark
+                                          ? const Color(0xFF141519)
+                                          : Colors.white)
+                                      : c.textSecondary,
+                                ),
+                              ),
+                              selected: filterMode == album,
+                              selectedColor: c.accent,
+                              backgroundColor: c.surfaceInput,
+                              onSelected: (_) =>
+                                  setState(() => filterMode = album),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Mostrando ${filteredTracks.length} de ${tracks.length} pistas',
+                            style: TextStyle(
+                              color: c.textMuted,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (filteredTracks.isNotEmpty &&
+                            filteredTracks.length <= 100)
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              foregroundColor: c.accent,
+                              visualDensity: VisualDensity.compact,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 6),
+                            ),
+                            onPressed: () {
+                              setState(() {
+                                for (final t in filteredTracks) {
+                                  currentSet.add(t.id);
+                                }
+                              });
+                            },
+                            child: const Text(
+                              '+ Agregar visibles',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 2),
                   Expanded(
                     child: tracks.isEmpty
                         ? Center(
@@ -147,49 +309,58 @@ class MixtapesTab extends StatelessWidget {
                                   TextStyle(color: c.textMuted, fontSize: 12),
                             ),
                           )
-                        : ListView.builder(
-                            itemCount: tracks.length,
-                            itemBuilder: (_, idx) {
-                              final t = tracks[idx];
-                              final currentSet =
-                                  editingSideB ? selectedSideB : selectedSideA;
-                              final checked = currentSet.contains(t.id);
-                              return CheckboxListTile(
-                                value: checked,
-                                dense: true,
-                                activeColor: c.accent,
-                                contentPadding: EdgeInsets.zero,
-                                title: Text(
-                                  t.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: c.textPrimary,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  t.subtitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                        : filteredTracks.isEmpty
+                            ? Center(
+                                child: Text(
+                                  'Sin canciones que coincidan con el filtro.',
+                                  textAlign: TextAlign.center,
                                   style: TextStyle(
                                     color: c.textMuted,
-                                    fontSize: 10.5,
+                                    fontSize: 12,
                                   ),
                                 ),
-                                onChanged: (v) {
-                                  setState(() {
-                                    if (v == true) {
-                                      currentSet.add(t.id);
-                                    } else {
-                                      currentSet.remove(t.id);
-                                    }
-                                  });
+                              )
+                            : ListView.builder(
+                                itemCount: filteredTracks.length,
+                                itemBuilder: (_, idx) {
+                                  final t = filteredTracks[idx];
+                                  final checked = currentSet.contains(t.id);
+                                  return CheckboxListTile(
+                                    value: checked,
+                                    dense: true,
+                                    activeColor: c.accent,
+                                    contentPadding: EdgeInsets.zero,
+                                    title: Text(
+                                      t.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: c.textPrimary,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      t.subtitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: c.textMuted,
+                                        fontSize: 10.5,
+                                      ),
+                                    ),
+                                    onChanged: (v) {
+                                      setState(() {
+                                        if (v == true) {
+                                          currentSet.add(t.id);
+                                        } else {
+                                          currentSet.remove(t.id);
+                                        }
+                                      });
+                                    },
+                                  );
                                 },
-                              );
-                            },
-                          ),
+                              ),
                   ),
                 ],
               ),
@@ -227,6 +398,7 @@ class MixtapesTab extends StatelessWidget {
       );
     }
     nameCtrl.dispose();
+    trackSearchCtrl.dispose();
   }
 
   @override
@@ -472,23 +644,29 @@ class _MixtapeCard extends StatelessWidget {
       child: Row(
         children: [
           SizedBox(
-            width: 82,
-            child: AspectRatio(
-              aspectRatio: 1.58,
-              child: CustomPaint(
-                painter: CassettePainter(
-                  skin: skin,
-                  title: mixtape.name,
-                  subtitle: skin.typeBadge,
-                  isSideB: isActive && controller.isSideB,
-                  isStream: false,
-                  progress: 0.4,
-                  leftReelAngle: 0.3,
-                  rightReelAngle: 1.0,
-                  isPlaying: isActive && controller.isPlaying,
-                ),
-              ),
-            ),
+            width: 86,
+            child: skin.photoSpec != null
+                ? CassetteSkinThumbnail(
+                    skin: skin,
+                    title: mixtape.name,
+                    subtitle: skin.typeBadge,
+                  )
+                : AspectRatio(
+                    aspectRatio: 1.58,
+                    child: CustomPaint(
+                      painter: CassettePainter(
+                        skin: skin,
+                        title: mixtape.name,
+                        subtitle: skin.typeBadge,
+                        isSideB: isActive && controller.isSideB,
+                        isStream: false,
+                        progress: 0.4,
+                        leftReelAngle: 0.3,
+                        rightReelAngle: 1.0,
+                        isPlaying: isActive && controller.isPlaying,
+                      ),
+                    ),
+                  ),
           ),
           const SizedBox(width: 10),
           Expanded(

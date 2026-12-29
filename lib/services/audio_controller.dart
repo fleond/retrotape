@@ -67,11 +67,13 @@ class AudioController extends ChangeNotifier {
   final ValueNotifier<(double, double)> liveAudioLevels =
       ValueNotifier<(double, double)>((0.0, 0.0));
 
-  // Mixtapes (Side A / Side B), Favorites, Up-Next Queue & Live ICY Radio Metadata
+  // Mixtapes (Side A / Side B), Favorites, Folder Context, Up-Next Queue & Live ICY Radio Metadata
   Set<String> _favoriteIds = {};
   List<Mixtape> _mixtapes = [];
   String? _activeMixtapeId;
   bool _playingFavoritesOnly = false;
+  String? _activeFolderLabel;
+  List<AudioItem> _activeFolderTracks = const [];
   final List<AudioItem> _upNextQueue = [];
   String _liveIcyTitle = '';
 
@@ -386,6 +388,8 @@ class AudioController extends ChangeNotifier {
   List<Mixtape> get mixtapes => List.unmodifiable(_mixtapes);
   String? get activeMixtapeId => _activeMixtapeId;
   bool get playingFavoritesOnly => _playingFavoritesOnly;
+  String? get activeFolderLabel => _activeFolderLabel;
+  int get activeFolderTrackCount => _activeFolderTracks.length;
   List<AudioItem> get upNextQueue => List.unmodifiable(_upNextQueue);
   String get liveIcyTitle => _liveIcyTitle;
 
@@ -1475,6 +1479,9 @@ class AudioController extends ChangeNotifier {
       final favs = favoriteTracks;
       if (favs.isNotEmpty) return favs;
     }
+    if (_activeFolderTracks.isNotEmpty && !(_currentItem?.isStream ?? false)) {
+      return _activeFolderTracks;
+    }
     return (_currentItem?.isStream ?? false) ? _radioStations : _localTracks;
   }
 
@@ -1758,14 +1765,43 @@ class AudioController extends ChangeNotifier {
       return;
     }
     _activeMixtapeId = null;
+    _activeFolderLabel = null;
+    _activeFolderTracks = const [];
     _playingFavoritesOnly = true;
     _statusMessage = 'Reproduciendo Favoritos (${favs.length} pistas)';
     await playItem(favs.first, playSfx: true);
   }
 
+  /// Plays a specific folder (or search subset) keeping Next/Prev scoped to those tracks.
+  Future<void> playFolderTracks({
+    required String folderLabel,
+    required List<AudioItem> tracks,
+    AudioItem? startTrack,
+    bool shuffled = false,
+    bool playSfx = true,
+  }) async {
+    if (tracks.isEmpty) return;
+    _activeMixtapeId = null;
+    _playingFavoritesOnly = false;
+    _activeFolderLabel = folderLabel;
+    _activeFolderTracks = List<AudioItem>.unmodifiable(tracks);
+    if (shuffled) {
+      _shuffle = true;
+      await _storage.saveShuffle(true);
+    }
+    final target = startTrack ??
+        (shuffled ? tracks[Random().nextInt(tracks.length)] : tracks.first);
+    _statusMessage = shuffled
+        ? 'Reproduciendo carpeta "$folderLabel" en aleatorio (${tracks.length} pistas)'
+        : 'Reproduciendo carpeta "$folderLabel" (${tracks.length} pistas)';
+    await playItem(target, playSfx: playSfx);
+  }
+
   void clearPlaybackContext() {
     _activeMixtapeId = null;
     _playingFavoritesOnly = false;
+    _activeFolderLabel = null;
+    _activeFolderTracks = const [];
   }
 
   Future<Mixtape> createMixtape({
@@ -1858,6 +1894,8 @@ class AudioController extends ChangeNotifier {
     }
     _activeMixtapeId = mixtape.id;
     _playingFavoritesOnly = false;
+    _activeFolderLabel = null;
+    _activeFolderTracks = const [];
     _isSideB = sideB;
     _currentSkin = CassetteSkin.byId(mixtape.skinId);
     await _storage.saveSkinId(_currentSkin.id);
@@ -2010,6 +2048,8 @@ class AudioController extends ChangeNotifier {
     if (_localTracks.isEmpty) return;
     _activeMixtapeId = null;
     _playingFavoritesOnly = false;
+    _activeFolderLabel = null;
+    _activeFolderTracks = const [];
     _shuffle = true;
     await _storage.saveShuffle(true);
     final pick = _localTracks[Random().nextInt(_localTracks.length)];
@@ -2021,6 +2061,8 @@ class AudioController extends ChangeNotifier {
     final favs = favoriteTracks;
     if (favs.isEmpty) return;
     _activeMixtapeId = null;
+    _activeFolderLabel = null;
+    _activeFolderTracks = const [];
     _playingFavoritesOnly = true;
     _shuffle = true;
     await _storage.saveShuffle(true);

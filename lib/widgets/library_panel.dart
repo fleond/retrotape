@@ -2,10 +2,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import '../models/audio_item.dart';
 import '../models/cassette_skin.dart';
-import '../models/mixtape_model.dart';
+import '../models/folder_tree.dart';
 import '../services/audio_controller.dart';
 import '../theme/retro_theme.dart';
 import 'add_radio_dialog.dart';
+import 'add_to_mixtape_sheet.dart';
 import 'cassette_painter.dart';
 import 'cassette_photo_layers.dart';
 import 'lyrics_panel.dart';
@@ -35,6 +36,11 @@ class _LibraryPanelState extends State<LibraryPanel>
   String _libraryQuery = '';
   String _selectedAlbumFilter = 'Todas';
   String _selectedRadioGenre = 'Todas';
+  bool _folderTreeView = false;
+  List<String> _currentFolderPath = const [];
+  FolderTreeNode? _cachedFolderTree;
+  int _cachedTreeTrackCount = -1;
+  String _cachedTreeRootsSig = '';
 
   @override
   void initState() {
@@ -180,24 +186,37 @@ class _LibraryPanelState extends State<LibraryPanel>
     );
   }
 
+  FolderTreeNode _getFolderTree(AudioController ctrl) {
+    final rootsSig = ctrl.libraryFolders.join('|');
+    if (_cachedFolderTree == null ||
+        _cachedTreeTrackCount != ctrl.localTracks.length ||
+        _cachedTreeRootsSig != rootsSig) {
+      _cachedFolderTree = FolderTreeNode.build(
+        tracks: ctrl.localTracks,
+        rootFolders: ctrl.libraryFolders,
+      );
+      _cachedTreeTrackCount = ctrl.localTracks.length;
+      _cachedTreeRootsSig = rootsSig;
+    }
+    return _cachedFolderTree!;
+  }
+
   Widget _buildLibraryTab(AudioController ctrl) {
+    final c = RetroThemeColors.of(ctrl.isDarkMode);
     final albums = ctrl.discoveredAlbums;
     if (_selectedAlbumFilter != 'Todas' &&
         !albums.contains(_selectedAlbumFilter)) {
       _selectedAlbumFilter = 'Todas';
     }
 
-    final query = _libraryQuery.trim().toLowerCase();
+    final query = _libraryQuery.trim();
     final filtered = ctrl.localTracks.where((t) {
-      if (_selectedAlbumFilter != 'Todas' &&
+      if (!_folderTreeView &&
+          _selectedAlbumFilter != 'Todas' &&
           t.displayAlbum != _selectedAlbumFilter) {
         return false;
       }
-      if (query.isEmpty) return true;
-      return t.title.toLowerCase().contains(query) ||
-          t.artist.toLowerCase().contains(query) ||
-          t.displayAlbum.toLowerCase().contains(query) ||
-          t.folder.toLowerCase().contains(query);
+      return trackMatchesQuery(t, query);
     }).toList();
 
     return Column(
@@ -427,51 +446,162 @@ class _LibraryPanelState extends State<LibraryPanel>
             ),
           ),
 
-        // Search input + Album/Subfolder chips when library has tracks
+        // Search input + Lista / Árbol de carpetas view switch + Album chips
         if (ctrl.localTracks.isNotEmpty) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-            child: Builder(
-              builder: (context) {
-                final c = RetroThemeColors.of(ctrl.isDarkMode);
-                return TextField(
-                  controller: _librarySearchCtrl,
-                  style: TextStyle(color: c.textPrimary, fontSize: 12.5),
-                  onChanged: (v) => setState(() => _libraryQuery = v),
-                  decoration: InputDecoration(
-                    hintText:
-                        'Filtrar ${ctrl.localTracks.length} pistas (título, artista, carpeta)...',
-                    hintStyle: TextStyle(color: c.textMuted, fontSize: 12),
-                    prefixIcon:
-                        Icon(Icons.search_rounded, size: 18, color: c.textMuted),
-                    suffixIcon: _libraryQuery.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear_rounded, size: 16),
-                            onPressed: () {
-                              _librarySearchCtrl.clear();
-                              setState(() => _libraryQuery = '');
-                            },
-                          )
-                        : null,
-                    isDense: true,
-                    filled: true,
-                    fillColor: c.surfaceInput,
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: c.surfaceBorder),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: c.surfaceBorder),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _librarySearchCtrl,
+                    style: TextStyle(color: c.textPrimary, fontSize: 12.5),
+                    onChanged: (v) => setState(() => _libraryQuery = v),
+                    decoration: InputDecoration(
+                      hintText: _folderTreeView
+                          ? 'Buscar en carpetas...'
+                          : 'Buscar en ${ctrl.localTracks.length} pistas...',
+                      hintStyle: TextStyle(color: c.textMuted, fontSize: 12),
+                      prefixIcon: Icon(
+                        Icons.search_rounded,
+                        size: 18,
+                        color: c.textMuted,
+                      ),
+                      suffixIcon: _libraryQuery.isNotEmpty
+                          ? IconButton(
+                              tooltip: 'Limpiar búsqueda',
+                              icon: const Icon(Icons.clear_rounded, size: 16),
+                              onPressed: () {
+                                _librarySearchCtrl.clear();
+                                setState(() => _libraryQuery = '');
+                              },
+                            )
+                          : null,
+                      isDense: true,
+                      filled: true,
+                      fillColor: c.surfaceInput,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: c.surfaceBorder),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: c.surfaceBorder),
+                      ),
                     ),
                   ),
-                );
-              },
+                ),
+                const SizedBox(width: 6),
+                // Segmented toggle: Lista vs Árbol de carpetas
+                Container(
+                  decoration: BoxDecoration(
+                    color: c.surfaceInput,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: c.surfaceBorder),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Tooltip(
+                        message: 'Vista de lista',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(9),
+                          onTap: () => setState(() => _folderTreeView = false),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: !_folderTreeView
+                                  ? c.accent.withValues(alpha: 0.22)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                            child: Icon(
+                              Icons.view_list_rounded,
+                              size: 18,
+                              color: !_folderTreeView ? c.accent : c.textMuted,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Tooltip(
+                        message: 'Explorar árbol de carpetas',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(9),
+                          onTap: () => setState(() => _folderTreeView = true),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _folderTreeView
+                                  ? c.accent.withValues(alpha: 0.22)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                            child: Icon(
+                              Icons.account_tree_rounded,
+                              size: 18,
+                              color: _folderTreeView ? c.accent : c.textMuted,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
-          if (albums.length > 1)
+          if (!_folderTreeView && query.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Mostrando ${filtered.length} de ${ctrl.localTracks.length} pistas',
+                      style: TextStyle(
+                        color: c.textSecondary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  if (filtered.isNotEmpty)
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        foregroundColor: c.accent,
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed: () async {
+                        await ctrl.playFolderTracks(
+                          folderLabel: 'Búsqueda: $query',
+                          tracks: filtered,
+                        );
+                        widget.onItemSelected?.call();
+                      },
+                      icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                      label: const Text(
+                        'Reproducir resultados',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          if (!_folderTreeView && albums.length > 1)
             SizedBox(
               height: 34,
               child: ListView(
@@ -481,7 +611,7 @@ class _LibraryPanelState extends State<LibraryPanel>
                   _FilterChipPill(
                     label: 'Todas (${ctrl.localTracks.length})',
                     selected: _selectedAlbumFilter == 'Todas',
-                    colors: RetroThemeColors.of(ctrl.isDarkMode),
+                    colors: c,
                     onTap: () =>
                         setState(() => _selectedAlbumFilter = 'Todas'),
                   ),
@@ -490,7 +620,7 @@ class _LibraryPanelState extends State<LibraryPanel>
                     _FilterChipPill(
                       label: album,
                       selected: _selectedAlbumFilter == album,
-                      colors: RetroThemeColors.of(ctrl.isDarkMode),
+                      colors: c,
                       onTap: () =>
                           setState(() => _selectedAlbumFilter = album),
                     ),
@@ -500,71 +630,445 @@ class _LibraryPanelState extends State<LibraryPanel>
             ),
         ],
 
-        // Track List
+        // Track List OR Hierarchical Folder Tree Browser
         Expanded(
-          child: filtered.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.library_music_rounded,
-                          size: 42,
-                          color: RetroThemeColors.of(ctrl.isDarkMode).textMuted,
+          child: _folderTreeView && ctrl.localTracks.isNotEmpty
+              ? _buildFolderTreeBrowser(ctrl, c, query)
+              : (filtered.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.library_music_rounded,
+                              size: 42,
+                              color: c.textMuted,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              ctrl.localTracks.isEmpty
+                                  ? 'Tu biblioteca musical está vacía'
+                                  : 'Sin coincidencias para tu filtro',
+                              style: TextStyle(
+                                color: c.textPrimary,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Toca "Carpeta (recursivo)" para elegir la carpeta donde guardas tu música y escanear automáticamente todas sus subcarpetas.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: c.textMuted,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 10),
-                        Text(
-                          ctrl.localTracks.isEmpty
-                              ? 'Tu biblioteca musical está vacía'
-                              : 'Sin coincidencias para tu filtro',
-                          style: TextStyle(
-                            color: RetroThemeColors.of(ctrl.isDarkMode)
-                                .textPrimary,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(10, 6, 10, 12),
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 6),
+                      itemBuilder: (context, idx) {
+                        final item = filtered[idx];
+                        return _AudioTile(
+                          item: item,
+                          colors: c,
+                          isActive: ctrl.currentItem?.id == item.id,
+                          isPlaying: ctrl.currentItem?.id == item.id &&
+                              ctrl.isPlaying,
+                          isFavorite: ctrl.isFavorite(item.id),
+                          onToggleFavorite: () => ctrl.toggleFavorite(item.id),
+                          onEnqueueNext: () => ctrl.enqueueNext(item),
+                          onEnqueueEnd: () => ctrl.enqueueEnd(item),
+                          onAddToList: () => showAddToMixtapeDialog(
+                            context,
+                            controller: ctrl,
+                            item: item,
+                          ),
+                          onTap: () async {
+                            if (_selectedAlbumFilter != 'Todas' ||
+                                query.isNotEmpty) {
+                              await ctrl.playFolderTracks(
+                                folderLabel: _selectedAlbumFilter != 'Todas'
+                                    ? _selectedAlbumFilter
+                                    : 'Búsqueda: $query',
+                                tracks: filtered,
+                                startTrack: item,
+                              );
+                            } else {
+                              ctrl.clearPlaybackContext();
+                              await ctrl.playItem(item);
+                            }
+                            widget.onItemSelected?.call();
+                          },
+                          onDelete: () => ctrl.removeLocalTrack(item.id),
+                        );
+                      },
+                    )),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFolderTreeBrowser(
+    AudioController ctrl,
+    RetroThemeColors c,
+    String query,
+  ) {
+    final root = _getFolderTree(ctrl);
+    final foundNode = root.findByPath(_currentFolderPath);
+    if (foundNode == null && _currentFolderPath.isNotEmpty) {
+      _currentFolderPath = const [];
+    }
+    final activeNode = foundNode ?? root;
+
+    final subfolders = activeNode.subfolders.where((sub) {
+      if (query.isEmpty) return true;
+      if (normalizeSearchText(sub.name).contains(normalizeSearchText(query))) {
+        return true;
+      }
+      return sub.allTracksRecursive.any((t) => trackMatchesQuery(t, query));
+    }).toList();
+
+    final directTracks = activeNode.directTracks
+        .where((t) => trackMatchesQuery(t, query))
+        .toList();
+
+    final nodeTracks = query.isEmpty
+        ? activeNode.allTracksRecursive
+        : activeNode.allTracksRecursive
+            .where((t) => trackMatchesQuery(t, query))
+            .toList();
+
+    return Column(
+      children: [
+        // Interactive Breadcrumb trail + Up button
+        Container(
+          margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: BoxDecoration(
+            color: c.surfaceInput,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: c.surfaceBorder),
+          ),
+          child: Row(
+            children: [
+              if (_currentFolderPath.isNotEmpty) ...[
+                InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: () => setState(
+                    () => _currentFolderPath = _currentFolderPath.sublist(
+                      0,
+                      _currentFolderPath.length - 1,
+                    ),
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: c.accent.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Icon(
+                      Icons.arrow_upward_rounded,
+                      size: 15,
+                      color: c.accent,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      GestureDetector(
+                        onTap: () =>
+                            setState(() => _currentFolderPath = const []),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.folder_open_rounded,
+                              size: 14,
+                              color: c.accent,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              root.name,
+                              style: TextStyle(
+                                color: _currentFolderPath.isEmpty
+                                    ? c.accent
+                                    : c.textSecondary,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      for (int i = 0; i < _currentFolderPath.length; i++) ...[
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Icon(
+                            Icons.chevron_right_rounded,
+                            size: 14,
+                            color: c.textMuted,
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Toca "Carpeta (recursivo)" para elegir la carpeta donde guardas tu música y escanear automáticamente todas sus subcarpetas.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color:
-                                RetroThemeColors.of(ctrl.isDarkMode).textMuted,
-                            fontSize: 12,
+                        GestureDetector(
+                          onTap: () => setState(
+                            () => _currentFolderPath =
+                                _currentFolderPath.sublist(0, i + 1),
+                          ),
+                          child: Text(
+                            _currentFolderPath[i],
+                            style: TextStyle(
+                              color: i == _currentFolderPath.length - 1
+                                  ? c.accent
+                                  : c.textSecondary,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                         ),
                       ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // Play entire current folder / Shuffle current folder toolbar
+        if (nodeTracks.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: c.accent,
+                      foregroundColor:
+                          c.isDark ? const Color(0xFF141519) : Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(9),
+                      ),
                     ),
+                    onPressed: () async {
+                      await ctrl.playFolderTracks(
+                        folderLabel: activeNode.name,
+                        tracks: nodeTracks,
+                        shuffled: false,
+                      );
+                      widget.onItemSelected?.call();
+                    },
+                    icon: const Icon(Icons.play_arrow_rounded, size: 17),
+                    label: Text(
+                      'Reproducir carpeta (${nodeTracks.length})',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: c.secondaryAccent,
+                    side: BorderSide(
+                      color: c.secondaryAccent.withValues(alpha: 0.65),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                  ),
+                  onPressed: () async {
+                    await ctrl.playFolderTracks(
+                      folderLabel: activeNode.name,
+                      tracks: nodeTracks,
+                      shuffled: true,
+                    );
+                    widget.onItemSelected?.call();
+                  },
+                  icon: const Icon(Icons.shuffle_rounded, size: 15),
+                  label: const Text(
+                    'Aleatorio',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+        // Subfolders + direct tracks list
+        Expanded(
+          child: (subfolders.isEmpty && directTracks.isEmpty)
+              ? Center(
+                  child: Text(
+                    'Sin carpetas ni canciones que coincidan aquí',
+                    style: TextStyle(color: c.textMuted, fontSize: 12.5),
                   ),
                 )
               : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(10, 6, 10, 12),
-                  itemCount: filtered.length,
+                  padding: const EdgeInsets.fromLTRB(10, 2, 10, 12),
+                  itemCount: subfolders.length + directTracks.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 6),
                   itemBuilder: (context, idx) {
-                    final item = filtered[idx];
+                    if (idx < subfolders.length) {
+                      final sub = subfolders[idx];
+                      final subCount = sub.totalTrackCount;
+                      final nestedDirs = sub.directSubfolderCount;
+                      return Material(
+                        color: c.surfaceInput,
+                        borderRadius: BorderRadius.circular(12),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => setState(
+                            () => _currentFolderPath = sub.pathSegments,
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 9,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: ctrl.activeFolderLabel == sub.name
+                                    ? c.accent
+                                    : c.surfaceBorder,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    color: c.accent.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(9),
+                                    border: Border.all(
+                                      color: c.accent.withValues(alpha: 0.45),
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    Icons.folder_rounded,
+                                    color: c.accent,
+                                    size: 20,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        sub.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: c.textPrimary,
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        nestedDirs > 0
+                                            ? '$nestedDirs subcarpeta(s) · $subCount pista(s)'
+                                            : '$subCount pista(s)',
+                                        style: TextStyle(
+                                          color: c.textMuted,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Reproducir esta carpeta',
+                                  visualDensity: VisualDensity.compact,
+                                  icon: Icon(
+                                    Icons.play_circle_fill_rounded,
+                                    color: c.accent,
+                                    size: 24,
+                                  ),
+                                  onPressed: () async {
+                                    final subTracks = sub.allTracksRecursive;
+                                    if (subTracks.isEmpty) return;
+                                    await ctrl.playFolderTracks(
+                                      folderLabel: sub.name,
+                                      tracks: subTracks,
+                                    );
+                                    widget.onItemSelected?.call();
+                                  },
+                                ),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: c.textMuted,
+                                  size: 19,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+
+                    final track = directTracks[idx - subfolders.length];
                     return _AudioTile(
-                      item: item,
-                      colors: RetroThemeColors.of(ctrl.isDarkMode),
-                      isActive: ctrl.currentItem?.id == item.id,
+                      item: track,
+                      colors: c,
+                      isActive: ctrl.currentItem?.id == track.id,
                       isPlaying:
-                          ctrl.currentItem?.id == item.id && ctrl.isPlaying,
-                      isFavorite: ctrl.isFavorite(item.id),
-                      mixtapes: ctrl.mixtapes,
-                      onToggleFavorite: () => ctrl.toggleFavorite(item.id),
-                      onEnqueueNext: () => ctrl.enqueueNext(item),
-                      onEnqueueEnd: () => ctrl.enqueueEnd(item),
-                      onAddToMixtape: (mixId, sideB) =>
-                          ctrl.addTrackToMixtape(mixId, item.id, toSideB: sideB),
+                          ctrl.currentItem?.id == track.id && ctrl.isPlaying,
+                      isFavorite: ctrl.isFavorite(track.id),
+                      onToggleFavorite: () => ctrl.toggleFavorite(track.id),
+                      onEnqueueNext: () => ctrl.enqueueNext(track),
+                      onEnqueueEnd: () => ctrl.enqueueEnd(track),
+                      onAddToList: () => showAddToMixtapeDialog(
+                        context,
+                        controller: ctrl,
+                        item: track,
+                      ),
                       onTap: () async {
-                        ctrl.clearPlaybackContext();
-                        await ctrl.playItem(item);
+                        await ctrl.playFolderTracks(
+                          folderLabel: activeNode.name,
+                          tracks: directTracks,
+                          startTrack: track,
+                        );
                         widget.onItemSelected?.call();
                       },
-                      onDelete: () => ctrl.removeLocalTrack(item.id),
+                      onDelete: () => ctrl.removeLocalTrack(track.id),
                     );
                   },
                 ),
@@ -680,6 +1184,11 @@ class _LibraryPanelState extends State<LibraryPanel>
                     ctrl.currentItem?.id == station.id && ctrl.isPlaying,
                 isFavorite: ctrl.isFavorite(station.id),
                 onToggleFavorite: () => ctrl.toggleFavorite(station.id),
+                onAddToList: () => showAddToMixtapeDialog(
+                  context,
+                  controller: ctrl,
+                  item: station,
+                ),
                 badgeText: station.genre.toUpperCase(),
                 onTap: () async {
                   ctrl.clearPlaybackContext();
@@ -869,14 +1378,13 @@ class _AudioTile extends StatelessWidget {
   final bool isActive;
   final bool isPlaying;
   final bool isFavorite;
-  final List<Mixtape> mixtapes;
   final String? badgeText;
   final VoidCallback onTap;
   final VoidCallback onDelete;
   final VoidCallback? onToggleFavorite;
   final VoidCallback? onEnqueueNext;
   final VoidCallback? onEnqueueEnd;
-  final void Function(String mixtapeId, bool toSideB)? onAddToMixtape;
+  final VoidCallback? onAddToList;
 
   const _AudioTile({
     required this.item,
@@ -884,14 +1392,13 @@ class _AudioTile extends StatelessWidget {
     required this.isActive,
     required this.isPlaying,
     this.isFavorite = false,
-    this.mixtapes = const [],
     this.badgeText,
     required this.onTap,
     required this.onDelete,
     this.onToggleFavorite,
     this.onEnqueueNext,
     this.onEnqueueEnd,
-    this.onAddToMixtape,
+    this.onAddToList,
   });
 
   @override
@@ -1066,7 +1573,7 @@ class _AudioTile extends StatelessWidget {
                   ),
                   onPressed: onToggleFavorite,
                 ),
-              if (onEnqueueNext != null || onAddToMixtape != null)
+              if (onEnqueueNext != null || onAddToList != null)
                 PopupMenuButton<String>(
                   tooltip: 'Más opciones',
                   padding: EdgeInsets.zero,
@@ -1080,36 +1587,55 @@ class _AudioTile extends StatelessWidget {
                       onEnqueueNext?.call();
                     } else if (value == 'end') {
                       onEnqueueEnd?.call();
+                    } else if (value == 'add_list') {
+                      onAddToList?.call();
                     } else if (value == 'delete') {
                       onDelete();
-                    } else if (value.startsWith('mixA:')) {
-                      onAddToMixtape?.call(value.substring(5), false);
-                    } else if (value.startsWith('mixB:')) {
-                      onAddToMixtape?.call(value.substring(5), true);
                     }
                   },
                   itemBuilder: (_) => [
-                    const PopupMenuItem(
-                      value: 'next',
-                      child: Text('Reproducir a continuación'),
-                    ),
-                    const PopupMenuItem(
-                      value: 'end',
-                      child: Text('Añadir al final de la cola'),
-                    ),
-                    for (final m in mixtapes) ...[
-                      PopupMenuItem(
-                        value: 'mixA:${m.id}',
-                        child: Text('Añadir a "${m.name}" (Lado A)'),
+                    if (onEnqueueNext != null)
+                      const PopupMenuItem(
+                        value: 'next',
+                        child: Row(
+                          children: [
+                            Icon(Icons.playlist_play_rounded, size: 18),
+                            SizedBox(width: 8),
+                            Text('Reproducir a continuación'),
+                          ],
+                        ),
                       ),
-                      PopupMenuItem(
-                        value: 'mixB:${m.id}',
-                        child: Text('Añadir a "${m.name}" (Lado B)'),
+                    if (onEnqueueEnd != null)
+                      const PopupMenuItem(
+                        value: 'end',
+                        child: Row(
+                          children: [
+                            Icon(Icons.queue_music_rounded, size: 18),
+                            SizedBox(width: 8),
+                            Text('Añadir al final de la cola'),
+                          ],
+                        ),
                       ),
-                    ],
+                    if (onAddToList != null)
+                      const PopupMenuItem(
+                        value: 'add_list',
+                        child: Row(
+                          children: [
+                            Icon(Icons.playlist_add_rounded, size: 18),
+                            SizedBox(width: 8),
+                            Text('Agregar a una lista...'),
+                          ],
+                        ),
+                      ),
                     const PopupMenuItem(
                       value: 'delete',
-                      child: Text('Eliminar de la lista'),
+                      child: Row(
+                        children: [
+                          Icon(Icons.delete_outline_rounded, size: 18),
+                          SizedBox(width: 8),
+                          Text('Eliminar de la lista'),
+                        ],
+                      ),
                     ),
                   ],
                 )
