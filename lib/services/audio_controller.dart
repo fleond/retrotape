@@ -2012,7 +2012,7 @@ class AudioController extends ChangeNotifier {
     _playingFavoritesOnly = false;
     _shuffle = true;
     await _storage.saveShuffle(true);
-    final pick = _localTracks[_rng.nextInt(_localTracks.length)];
+    final pick = _localTracks[Random().nextInt(_localTracks.length)];
     await playItem(pick, playSfx: playSfx);
   }
 
@@ -2024,7 +2024,7 @@ class AudioController extends ChangeNotifier {
     _playingFavoritesOnly = true;
     _shuffle = true;
     await _storage.saveShuffle(true);
-    final pick = favs[_rng.nextInt(favs.length)];
+    final pick = favs[Random().nextInt(favs.length)];
     await playItem(pick, playSfx: playSfx);
   }
 
