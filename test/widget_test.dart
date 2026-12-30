@@ -227,10 +227,11 @@ void main() {
     expect(ctrl2.shuffle, isTrue);
   });
 
-  test('EqualizerSettings builds clean libmpv lavfi filter chains and persists',
+  test('EqualizerSettings builds Windows/Android-safe libmpv filters and detects filter errors',
       () async {
     const flat = EqualizerSettings();
     expect(flat.buildMpvAudioFilter(), isEmpty);
+    expect(flat.preampGainMultiplier, 1.0);
 
     final rock = EqualizerSettings(
       enabled: true,
@@ -241,11 +242,30 @@ void main() {
       normalizeLoudness: true,
     );
     final af = rock.buildMpvAudioFilter();
-    expect(af, startsWith('lavfi=['));
-    expect(af, contains('volume=1.5dB'));
+    expect(af, startsWith('format=floatp,lavfi=['));
     expect(af, contains('equalizer=f=31:t=q:w=1.41:g=4.5'));
-    expect(af, contains('bass=g=2.4'));
-    expect(af, contains('dynaudnorm='));
+    expect(af, contains('equalizer=f=95:t=q:w=0.9:g=2.4'));
+    expect(af, contains('equalizer=f=10000:t=q:w=0.7:g=-2.2'));
+    // Must NEVER emit stripped FFmpeg filters that fail in media_kit_libs_audio on Windows
+    expect(af, isNot(contains('volume=')));
+    expect(af, isNot(contains('bass=')));
+    expect(af, isNot(contains('treble=')));
+    expect(af, isNot(contains('dynaudnorm=')));
+    expect(rock.preampGainMultiplier, closeTo(1.1885, 0.01));
+
+    // Verify self-healing filter error detector
+    expect(
+      AudioController.isAudioFilterError('Audio filter initialized failed!'),
+      isTrue,
+    );
+    expect(
+      AudioController.isAudioFilterError("AVFilterGraph: No such filter: 'bass'"),
+      isTrue,
+    );
+    expect(
+      AudioController.isAudioFilterError('Network timeout'),
+      isFalse,
+    );
 
     final ctrl = AudioController(enableAudioEngine: false);
     addTearDown(ctrl.dispose);

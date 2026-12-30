@@ -313,7 +313,7 @@ class EqualizerSheet extends StatelessWidget {
                         child: _FeatureToggleCard(
                           icon: Icons.graphic_eq_rounded,
                           title: 'Normalizar',
-                          subtitle: 'Volumen estable',
+                          subtitle: 'ReplayGain nativo',
                           active: eq.normalizeLoudness,
                           colors: c,
                           onTap: controller.toggleNormalizeLoudness,

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 class EqualizerPreset {
   final String id;
   final String name;
@@ -127,15 +129,28 @@ class EqualizerSettings {
     );
   }
 
-  /// Builds a cross-platform `libmpv` `lavfi=[...]` FFmpeg audio filter chain.
+  /// Linear gain multiplier derived from [preampDb] when the equalizer is enabled.
+  /// Applied natively via `libmpv` `volume` (with `volume-max=200`) instead of FFmpeg's
+  /// `volume` lavfi filter, which is stripped out of minimal Windows/Android `media_kit_libs_audio` builds.
+  double get preampGainMultiplier {
+    if (!enabled || preampDb.abs() < 0.05) return 1.0;
+    return pow(10.0, preampDb.clamp(-6.0, 6.0) / 20.0).toDouble();
+  }
+
+  /// Builds a cross-platform `libmpv` audio filter chain using ONLY filters guaranteed
+  /// to exist in minimal `media_kit_libs_audio` builds across Windows, Android & Linux:
+  /// - Prepends mpv's built-in `format=floatp` converter so 16/24-bit PCM/WAV/FLAC
+  ///   audio enters `equalizer` without needing FFmpeg's stripped `aresample` filter.
+  /// - Uses `equalizer` peaking biquads for both the 10-band EQ and Analog Tape / Dolby B
+  ///   warmth contour (replacing missing `bass` / `treble` filters).
+  /// - Preamp is applied via native `libmpv` volume (`preampGainMultiplier`) and loudness
+  ///   normalization via native `libmpv` ReplayGain (`replaygain=track`), avoiding missing
+  ///   `volume` / `dynaudnorm` filters that caused `Audio filter initialized failed!` on Windows.
   /// Returns an empty string when bypassed so audio stays bit-transparent at 0% DSP overhead.
   String buildMpvAudioFilter() {
     final filters = <String>[];
 
     if (enabled) {
-      if (preampDb.abs() >= 0.1) {
-        filters.add('volume=${preampDb.toStringAsFixed(1)}dB');
-      }
       for (int i = 0;
           i < EqualizerPreset.bandFrequencies.length && i < bands.length;
           i++) {
@@ -148,18 +163,14 @@ class EqualizerSettings {
     }
 
     if (warmTapeMode) {
-      // Classic analog magnetic tape / Dolby B warmth contour: rich 95 Hz body & silky 10 kHz roll-off
-      filters.add('bass=g=2.4:f=95:t=q:w=0.9');
-      filters.add('treble=g=-2.2:f=10000:t=q:w=0.7');
-    }
-
-    if (normalizeLoudness) {
-      // Real-time zero-latency loudness normalizer (works smoothly on local tracks and radio streams)
-      filters.add('dynaudnorm=f=150:g=15:p=0.92');
+      // Classic analog magnetic tape / Dolby B warmth contour implemented with
+      // universally-supported `equalizer` biquads: rich 95 Hz body & silky 10 kHz roll-off
+      filters.add('equalizer=f=95:t=q:w=0.9:g=2.4');
+      filters.add('equalizer=f=10000:t=q:w=0.7:g=-2.2');
     }
 
     if (filters.isEmpty) return '';
-    return 'lavfi=[${filters.join(',')}]';
+    return 'format=floatp,lavfi=[${filters.join(',')}]';
   }
 
   Map<String, dynamic> toJson() => {

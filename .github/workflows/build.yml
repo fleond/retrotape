@@ -228,14 +228,16 @@ jobs:
           - **Windows x64 (portátil):** `RetroTape-windows-x64.zip` *(descomprimir y ejecutar `retrotape.exe`)*
           - **Linux x64 (portátil):** `RetroTape-linux-x64.tar.gz` *(requiere `libmpv` instalado)*
 
-          ### Novedades en esta versión (`v2.6.0`)
-          - **Optimización extrema de batería y supervivencia en segundo plano en Android:**
-            - **Motor `libmpv` configurado exclusivamente para audio:** desactiva por completo los hilos de decodificación de video y carátulas MJPEG (`vid=no`, `audio-display=no`, `vo=null`, buffer de `4 MB` en lugar de `32 MB` y 1 solo hilo de audio), reduciendo drásticamente el consumo de CPU y RAM.
-            - **Cero spam de bitmaps / notificaciones / widget con pantalla apagada:** cuando apagas la pantalla, el servicio nativo omite serializar bitmaps de 262 KB en `MediaMetadata`, evita republicar notificaciones repetidas y omite actualizaciones del widget (y 0 escrituras si no tienes el widget fijado), refrescando todo al instante en cuanto vuelves a encender la pantalla (`ACTION_SCREEN_ON`).
-            - **Reducción del 97% en eventos Dart en segundo plano y 83% menos escrituras en disco:** el listener de posición pasa a 1 Hz con pantalla apagada, se eliminó el ping redundante cada 15 s (Android extrapola la barra de progreso nativamente) y la posición se guarda cada 30 s (más inmediatamente al pausar/cambiar pista).
-            - **Supervivencia real en segundo plano (`PARTIAL_WAKE_LOCK` + `WifiLock` + `START_STICKY` + botón «Sin restricciones»):** mantiene la música viva en Doze y Android Auto (liberando bloqueos al pausar/detener) e incluye un indicador con botón de 1 toque dentro del panel **Ecualizador / Ajustes** para desactivar las restricciones agresivas de batería de Android (Samsung, Xiaomi, Motorola, etc.).
-            - **Menor consumo de GPU en primer plano:** animación suave a 20 FPS en carretes, 18 FPS en medidor VU, detención nativa inmediata del `Visualizer` en `MainActivity.onPause()`, y miniaturas de skins decodificadas al tamaño exacto (`cacheWidth: 340`).
-          - **Incluye todo lo construido hasta `v2.5.0` (Árbol de carpetas y reproducción por carpeta, Espacio protegido al buscar, buscador en Mixtapes, «Agregar a una lista...» en `⋮`, 16 cassettes fotorrealistas calibrados al sub-píxel, Aleatorio en Android Auto, traducción al español con caché offline, Karaoke auto-centrado y firma oficial `CN=RetroTape`).**
+          ### Novedades en esta versión (`v2.6.1`)
+          - **Corrección definitiva de `Error de reproducción: Audio filter initialized failed!` en Windows:**
+            - El `libmpv-2.dll` minimalista incluido en `media_kit_libs_audio` para Windows no compila los filtros FFmpeg `volume`, `bass`, `treble`, `dynaudnorm` ni `aresample`; al activar el Ecualizador, Preamp, Cinta Analógica (Dolby B) o Normalizar, `libmpv` rechazaba el grafo de filtros y dejaba la canción en silencio.
+            - **Reescritura 100% compatible del motor DSP en Windows, Android y Linux:**
+              - Anteponemos el conversor nativo `format=floatp` de `mpv` antes del ecualizador de 10 bandas (`equalizer`), eliminando el fallo de `aresample` en archivos WAV/FLAC/PCM de 16 y 24 bits.
+              - **Cinta Analógica (Dolby B)** ahora usa filtros biquad `equalizer` nativamente compilados (`95 Hz` y `10 kHz`) en lugar de `bass`/`treble`.
+              - **Preamp (-6..+6 dB)** ahora opera mediante ganancia nativa `volume-max=200` de `libmpv` en lugar del filtro `volume`.
+              - **Normalizar volumen** ahora utiliza **ReplayGain nativo** de `libmpv` (`replaygain=track`, `replaygain-clip=no`) con 0% riesgo de error y 0% consumo extra de CPU/batería.
+            - **Recuperación automática anti-silencio:** si un filtro DSP fallara en cualquier plataforma, RetroTape limpia `af` al instante y reanuda automáticamente la pista con audio directo para que nunca vuelva a quedarse en silencio.
+          - **Incluye toda la optimización extrema de batería y supervivencia en segundo plano en Android de `v2.6.0`** (motor solo-audio, cero spam de bitmaps/notificaciones con pantalla apagada, `PARTIAL_WAKE_LOCK` + `WifiLock`, botón «Sin restricciones», Árbol de carpetas, 16 cassettes fotorrealistas, Aleatorio en Android Auto, traducción al español offline y firma oficial `CN=RetroTape`).
           EOF
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then

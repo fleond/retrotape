@@ -61,6 +61,10 @@ class AudioController extends ChangeNotifier {
   int _batchLyricsSaved = 0;
 
   EqualizerSettings _equalizer = const EqualizerSettings();
+  String _lastAppliedAf = '';
+  bool _afBypassedForSession = false;
+  String? _afRecoveryTrackUri;
+  int _afRecoveryAttempts = 0;
   bool _ignoreShortAudio = true;
   bool _realAudioVu = false;
   bool _visualizerRunning = false;
@@ -216,14 +220,42 @@ class AudioController extends ChangeNotifier {
     await _applyEffectiveVolume();
   }
 
+  /// Detects libmpv audio filter graph initialization errors so we can self-heal
+  /// playback automatically instead of leaving the user in silence.
+  static bool isAudioFilterError(String err) {
+    final lower = err.toLowerCase();
+    return lower.contains('audio filter initialized failed') ||
+        lower.contains('audio filter') ||
+        lower.contains("creating filter 'lavfi'") ||
+        lower.contains('parsing the filter graph failed') ||
+        lower.contains('no such filter') ||
+        lower.contains('aresample');
+  }
+
   Future<void> _applyEffectiveVolume() async {
+    final player = _player;
+    if (player == null) return;
     final duckMult = _isDucked ? 0.25 : 1.0;
+    final preampMult = _equalizer.preampGainMultiplier;
     final targetVol = (_volume *
             duckMult *
+            preampMult *
             _sleepFadeMultiplier *
             _crossfadeMultiplier)
-        .clamp(0.0, 100.0);
-    await _player?.setVolume(targetVol);
+        .clamp(0.0, 200.0);
+    if (targetVol > 100.0) {
+      final platform = player.platform;
+      if (platform is NativePlayer) {
+        try {
+          await platform.setProperty('volume-max', '200');
+          await platform.setProperty('volume', targetVol.toStringAsFixed(1));
+          return;
+        } catch (_) {}
+      }
+      await player.setVolume(100.0);
+      return;
+    }
+    await player.setVolume(targetVol);
   }
 
   Future<void> _applyGaplessToPlayer() async {
@@ -244,15 +276,71 @@ class AudioController extends ChangeNotifier {
     }
   }
 
-  Future<void> _applyEqualizerToPlayer() async {
+  Future<void> _applyEqualizerToPlayer({bool forceClear = false}) async {
     final player = _player;
     if (player == null) return;
     final platform = player.platform;
     if (platform is NativePlayer) {
       try {
-        await platform.setProperty('af', _equalizer.buildMpvAudioFilter());
+        // Native libmpv ReplayGain loudness normalization (0% filter crash risk)
+        await platform.setProperty(
+          'replaygain',
+          _equalizer.normalizeLoudness ? 'track' : 'no',
+        );
+        await platform.setProperty('replaygain-clip', 'no');
       } catch (_) {}
+
+      final desiredAf =
+          (forceClear || _afBypassedForSession) ? '' : _equalizer.buildMpvAudioFilter();
+      if (forceClear || desiredAf != _lastAppliedAf) {
+        try {
+          await platform.setProperty('af', desiredAf);
+          _lastAppliedAf = desiredAf;
+        } catch (_) {
+          // If setting a filter throws synchronously, clear af cleanly
+          try {
+            await platform.setProperty('af', '');
+            _lastAppliedAf = '';
+          } catch (_) {}
+        }
+      }
     }
+    await _applyEffectiveVolume();
+  }
+
+  Future<void> _recoverFromAudioFilterError() async {
+    final item = _currentItem;
+    final player = _player;
+    if (item == null || player == null) return;
+    if (_afRecoveryTrackUri == item.uri && _afRecoveryAttempts >= 1) {
+      return;
+    }
+    _afRecoveryTrackUri = item.uri;
+    _afRecoveryAttempts++;
+    _afBypassedForSession = true;
+
+    // Clear libmpv audio filter immediately and disable failing EQ/Dolby toggles
+    // so subsequent tracks also open cleanly without repeating the error.
+    if (_equalizer.enabled || _equalizer.warmTapeMode) {
+      _equalizer = _equalizer.copyWith(enabled: false, warmTapeMode: false);
+      unawaited(_storage.saveEqualizer(_equalizer));
+    }
+    await _applyEqualizerToPlayer(forceClear: true);
+
+    final resumePos = (!item.isStream && _position > Duration.zero)
+        ? _position
+        : _pendingSeekAfterOpen;
+    _statusMessage =
+        'Filtro DSP desactivado automáticamente por compatibilidad. Reproduciendo audio directo...';
+    notifyListeners();
+
+    try {
+      if (resumePos != null && resumePos > Duration.zero) {
+        _pendingSeekAfterOpen = resumePos;
+      }
+      await player.open(Media(item.uri), play: true);
+      await _applyEffectiveVolume();
+    } catch (_) {}
   }
 
   String _currentActiveLyricLine() {
@@ -523,6 +611,7 @@ class AudioController extends ChangeNotifier {
             await nativeInit.setProperty('demuxer-max-bytes', '4MiB');
             await nativeInit.setProperty('demuxer-max-back-bytes', '1MiB');
             await nativeInit.setProperty('ad-lavc-threads', '1');
+            await nativeInit.setProperty('volume-max', '200');
           } catch (_) {}
         }());
       }
@@ -696,10 +785,13 @@ class AudioController extends ChangeNotifier {
       }));
 
       _subs.add(player.stream.error.listen((err) {
-        if (err.isNotEmpty) {
-          _statusMessage = 'Error de reproducción: $err';
-          notifyListeners();
+        if (err.isEmpty) return;
+        if (isAudioFilterError(err) && _currentItem != null) {
+          unawaited(_recoverFromAudioFilterError());
+          return;
         }
+        _statusMessage = 'Error de reproducción: $err';
+        notifyListeners();
       }));
     } catch (e) {
       _statusMessage = 'Motor de audio no disponible: $e';
@@ -1325,6 +1417,10 @@ class AudioController extends ChangeNotifier {
     _crossfadeMultiplier = (fadeIn && _crossfadeSeconds > 0) ? 0.15 : 1.0;
     _isDucked = false;
     _currentItem = item;
+    if (_afRecoveryTrackUri != item.uri) {
+      _afRecoveryTrackUri = item.uri;
+      _afRecoveryAttempts = 0;
+    }
     _isEjected = false;
     _statusMessage = null;
     _pendingResumePosition = Duration.zero;
@@ -2141,6 +2237,7 @@ class AudioController extends ChangeNotifier {
 
   Future<void> toggleEqualizer() async {
     await _sfx.play(MechanicalSound.buttonClick);
+    _afBypassedForSession = false;
     _equalizer = _equalizer.copyWith(enabled: !_equalizer.enabled);
     await _storage.saveEqualizer(_equalizer);
     await _applyEqualizerToPlayer();
@@ -2151,6 +2248,7 @@ class AudioController extends ChangeNotifier {
     final preset = EqualizerPreset.byId(presetId);
     if (preset == null) return;
     await _sfx.play(MechanicalSound.buttonClick);
+    _afBypassedForSession = false;
     _equalizer = _equalizer.copyWith(
       enabled: true,
       presetId: preset.id,
@@ -2164,6 +2262,7 @@ class AudioController extends ChangeNotifier {
 
   Future<void> setEqualizerBand(int index, double gainDb) async {
     if (index < 0 || index >= 10) return;
+    _afBypassedForSession = false;
     final nextBands = List<double>.from(_equalizer.bands);
     nextBands[index] = gainDb.clamp(-12.0, 12.0);
     _equalizer = _equalizer.copyWith(
@@ -2177,6 +2276,7 @@ class AudioController extends ChangeNotifier {
   }
 
   Future<void> setEqualizerPreamp(double preampDb) async {
+    _afBypassedForSession = false;
     _equalizer = _equalizer.copyWith(
       enabled: true,
       preampDb: preampDb.clamp(-6.0, 6.0),
@@ -2188,6 +2288,7 @@ class AudioController extends ChangeNotifier {
 
   Future<void> toggleWarmTapeMode() async {
     await _sfx.play(MechanicalSound.buttonClick);
+    _afBypassedForSession = false;
     _equalizer = _equalizer.copyWith(warmTapeMode: !_equalizer.warmTapeMode);
     await _storage.saveEqualizer(_equalizer);
     await _applyEqualizerToPlayer();
@@ -2206,9 +2307,10 @@ class AudioController extends ChangeNotifier {
 
   Future<void> resetEqualizer() async {
     await _sfx.play(MechanicalSound.buttonClick);
+    _afBypassedForSession = false;
     _equalizer = const EqualizerSettings();
     await _storage.saveEqualizer(_equalizer);
-    await _applyEqualizerToPlayer();
+    await _applyEqualizerToPlayer(forceClear: true);
     notifyListeners();
   }
 
